@@ -1,0 +1,2484 @@
+{
+ "notice": "PROPOSED (#1873). No service exists: no host, key, node, price or date. Every value is invented.",
+ "api_version": "chain-history/1-proposed",
+ "errors": [
+  {
+   "code": "invalid_request",
+   "http": 400,
+   "rpc": -32600,
+   "retryable": false,
+   "charged": false,
+   "meaning": "Not a valid request object, or an unknown or repeated query parameter.",
+   "rest_example": {
+    "request": {
+     "method": "GET",
+     "path": "/v1/chains/1/blocks/1?as_of=2"
+    },
+    "response": {
+     "status": 400,
+     "headers": {
+      "cache-control": "no-store",
+      "x-request-id": "req_1"
+     },
+     "body": {
+      "api_version": "chain-history/1-proposed",
+      "error": {
+       "code": "invalid_request",
+       "message": "Not a valid request object, or an unknown or repeated query parameter.",
+       "retryable": false,
+       "retry_after_s": null,
+       "missing": [],
+       "checkpoint": null
+      },
+      "request_id": "req_1",
+      "usage": {
+       "charged": false,
+       "units": "0"
+      }
+     }
+    }
+   },
+   "rpc_example": {
+    "request": {
+     "method": "POST",
+     "path": "/rpc/v1/1",
+     "body": {
+      "id": 1,
+      "method": "eth_chainId"
+     }
+    },
+    "response": {
+     "status": 200,
+     "headers": {
+      "cache-control": "no-store",
+      "x-request-id": "req_1",
+      "x-history-generation": "gen_1",
+      "x-history-checkpoint": "1000:0x08dab5130672e331d73b68e2107a64730eb44bbaa548090aea2a97595c988498",
+      "x-history-units": "0"
+     },
+     "body": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "error": {
+       "code": -32600,
+       "message": "Not a valid request object, or an unknown or repeated query parameter.",
+       "data": {
+        "code": "invalid_request",
+        "message": "Not a valid request object, or an unknown or repeated query parameter.",
+        "retryable": false,
+        "retry_after_s": null,
+        "missing": [],
+        "checkpoint": null
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "code": "parse_error",
+   "http": 400,
+   "rpc": -32700,
+   "retryable": false,
+   "charged": false,
+   "meaning": "The body is not JSON.",
+   "rest_example": null,
+   "rpc_example": {
+    "request": {
+     "method": "POST",
+     "path": "/rpc/v1/1",
+     "body": "{"
+    },
+    "response": {
+     "status": 400,
+     "headers": {
+      "cache-control": "no-store",
+      "x-request-id": "req_1"
+     },
+     "body": {
+      "jsonrpc": "2.0",
+      "id": null,
+      "error": {
+       "code": -32700,
+       "message": "The body is not JSON.",
+       "data": {
+        "code": "parse_error",
+        "message": "The body is not JSON.",
+        "retryable": false,
+        "retry_after_s": null,
+        "missing": [],
+        "checkpoint": null
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "code": "unauthenticated",
+   "http": 401,
+   "rpc": -32010,
+   "retryable": false,
+   "charged": false,
+   "meaning": "No valid key.",
+   "rest_example": {
+    "request": {
+     "method": "GET",
+     "path": "/v1/chains/1/blocks/1",
+     "key": null
+    },
+    "response": {
+     "status": 401,
+     "headers": {
+      "cache-control": "no-store",
+      "x-request-id": "req_1"
+     },
+     "body": {
+      "api_version": "chain-history/1-proposed",
+      "error": {
+       "code": "unauthenticated",
+       "message": "No valid key.",
+       "retryable": false,
+       "retry_after_s": null,
+       "missing": [],
+       "checkpoint": null
+      },
+      "request_id": "req_1",
+      "usage": {
+       "charged": false,
+       "units": "0"
+      }
+     }
+    }
+   },
+   "rpc_example": {
+    "request": {
+     "method": "POST",
+     "path": "/rpc/v1/1",
+     "body": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "method": "eth_getBlockByNumber",
+      "params": [
+       "0x1",
+       false
+      ]
+     },
+     "key": null
+    },
+    "response": {
+     "status": 401,
+     "headers": {
+      "cache-control": "no-store",
+      "x-request-id": "req_1"
+     },
+     "body": {
+      "jsonrpc": "2.0",
+      "id": null,
+      "error": {
+       "code": -32010,
+       "message": "No valid key.",
+       "data": {
+        "code": "unauthenticated",
+        "message": "No valid key.",
+        "retryable": false,
+        "retry_after_s": null,
+        "missing": [],
+        "checkpoint": null
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "code": "spend_limit_reached",
+   "http": 402,
+   "rpc": -32013,
+   "retryable": false,
+   "charged": false,
+   "meaning": "The spending ceiling of the account or project is reached.",
+   "rest_example": {
+    "request": {
+     "method": "GET",
+     "path": "/v1/chains/1/blocks/1"
+    },
+    "response": {
+     "status": 402,
+     "headers": {
+      "cache-control": "no-store",
+      "x-request-id": "req_1"
+     },
+     "body": {
+      "api_version": "chain-history/1-proposed",
+      "error": {
+       "code": "spend_limit_reached",
+       "message": "The spending ceiling of the account or project is reached.",
+       "retryable": false,
+       "retry_after_s": null,
+       "missing": [],
+       "checkpoint": null
+      },
+      "request_id": "req_1",
+      "usage": {
+       "charged": false,
+       "units": "0"
+      }
+     }
+    }
+   },
+   "rpc_example": {
+    "request": {
+     "method": "POST",
+     "path": "/rpc/v1/1",
+     "body": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "method": "eth_getBlockByNumber",
+      "params": [
+       "0x1",
+       false
+      ]
+     }
+    },
+    "response": {
+     "status": 200,
+     "headers": {
+      "cache-control": "no-store",
+      "x-request-id": "req_1",
+      "x-history-generation": "gen_1",
+      "x-history-checkpoint": "1000:0x08dab5130672e331d73b68e2107a64730eb44bbaa548090aea2a97595c988498",
+      "x-history-units": "0"
+     },
+     "body": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "error": {
+       "code": -32013,
+       "message": "The spending ceiling of the account or project is reached.",
+       "data": {
+        "code": "spend_limit_reached",
+        "message": "The spending ceiling of the account or project is reached.",
+        "retryable": false,
+        "retry_after_s": null,
+        "missing": [],
+        "checkpoint": null
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "code": "access_denied",
+   "http": 403,
+   "rpc": -32011,
+   "retryable": false,
+   "charged": false,
+   "meaning": "The key does not cover this chain, method or environment.",
+   "rest_example": {
+    "request": {
+     "method": "GET",
+     "path": "/v1/chains/1/blocks/1"
+    },
+    "response": {
+     "status": 403,
+     "headers": {
+      "cache-control": "no-store",
+      "x-request-id": "req_1"
+     },
+     "body": {
+      "api_version": "chain-history/1-proposed",
+      "error": {
+       "code": "access_denied",
+       "message": "The key does not cover this chain, method or environment.",
+       "retryable": false,
+       "retry_after_s": null,
+       "missing": [],
+       "checkpoint": null
+      },
+      "request_id": "req_1",
+      "usage": {
+       "charged": false,
+       "units": "0"
+      }
+     }
+    }
+   },
+   "rpc_example": {
+    "request": {
+     "method": "POST",
+     "path": "/rpc/v1/1",
+     "body": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "method": "eth_getBlockByNumber",
+      "params": [
+       "0x1",
+       false
+      ]
+     }
+    },
+    "response": {
+     "status": 200,
+     "headers": {
+      "cache-control": "no-store",
+      "x-request-id": "req_1",
+      "x-history-generation": "gen_1",
+      "x-history-checkpoint": "1000:0x08dab5130672e331d73b68e2107a64730eb44bbaa548090aea2a97595c988498",
+      "x-history-units": "0"
+     },
+     "body": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "error": {
+       "code": -32011,
+       "message": "The key does not cover this chain, method or environment.",
+       "data": {
+        "code": "access_denied",
+        "message": "The key does not cover this chain, method or environment.",
+        "retryable": false,
+        "retry_after_s": null,
+        "missing": [],
+        "checkpoint": null
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "code": "rights_denied",
+   "http": 403,
+   "rpc": -32012,
+   "retryable": false,
+   "charged": false,
+   "meaning": "No current right to supply this data for this use.",
+   "rest_example": {
+    "request": {
+     "method": "GET",
+     "path": "/v1/chains/1/blocks/1"
+    },
+    "response": {
+     "status": 403,
+     "headers": {
+      "cache-control": "no-store",
+      "x-request-id": "req_1"
+     },
+     "body": {
+      "api_version": "chain-history/1-proposed",
+      "error": {
+       "code": "rights_denied",
+       "message": "No current right to supply this data for this use.",
+       "retryable": false,
+       "retry_after_s": null,
+       "missing": [],
+       "checkpoint": null
+      },
+      "request_id": "req_1",
+      "usage": {
+       "charged": false,
+       "units": "0"
+      }
+     }
+    }
+   },
+   "rpc_example": {
+    "request": {
+     "method": "POST",
+     "path": "/rpc/v1/1",
+     "body": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "method": "eth_getBlockByNumber",
+      "params": [
+       "0x1",
+       false
+      ]
+     }
+    },
+    "response": {
+     "status": 200,
+     "headers": {
+      "cache-control": "no-store",
+      "x-request-id": "req_1",
+      "x-history-generation": "gen_1",
+      "x-history-checkpoint": "1000:0x08dab5130672e331d73b68e2107a64730eb44bbaa548090aea2a97595c988498",
+      "x-history-units": "0"
+     },
+     "body": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "error": {
+       "code": -32012,
+       "message": "No current right to supply this data for this use.",
+       "data": {
+        "code": "rights_denied",
+        "message": "No current right to supply this data for this use.",
+        "retryable": false,
+        "retry_after_s": null,
+        "missing": [],
+        "checkpoint": null
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "code": "chain_not_supported",
+   "http": 404,
+   "rpc": -32001,
+   "retryable": false,
+   "charged": false,
+   "meaning": "The chain is not in this contract.",
+   "rest_example": {
+    "request": {
+     "method": "GET",
+     "path": "/v1/chains/56/coverage"
+    },
+    "response": {
+     "status": 404,
+     "headers": {
+      "cache-control": "no-store",
+      "x-request-id": "req_1"
+     },
+     "body": {
+      "api_version": "chain-history/1-proposed",
+      "error": {
+       "code": "chain_not_supported",
+       "message": "The chain is not in this contract.",
+       "retryable": false,
+       "retry_after_s": null,
+       "missing": [],
+       "checkpoint": null
+      },
+      "request_id": "req_1",
+      "usage": {
+       "charged": false,
+       "units": "0"
+      }
+     }
+    }
+   },
+   "rpc_example": {
+    "request": {
+     "method": "POST",
+     "path": "/rpc/v1/56",
+     "body": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "method": "eth_getBlockByNumber",
+      "params": [
+       "0x1",
+       false
+      ]
+     }
+    },
+    "response": {
+     "status": 404,
+     "headers": {
+      "cache-control": "no-store",
+      "x-request-id": "req_1"
+     },
+     "body": {
+      "jsonrpc": "2.0",
+      "id": null,
+      "error": {
+       "code": -32001,
+       "message": "The chain is not in this contract.",
+       "data": {
+        "code": "chain_not_supported",
+        "message": "The chain is not in this contract.",
+        "retryable": false,
+        "retry_after_s": null,
+        "missing": [],
+        "checkpoint": null
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "code": "method_not_supported",
+   "http": 404,
+   "rpc": -32601,
+   "retryable": false,
+   "charged": false,
+   "meaning": "The path or the JSON-RPC method is not in this contract.",
+   "rest_example": {
+    "request": {
+     "method": "GET",
+     "path": "/v1/chains/1/traces"
+    },
+    "response": {
+     "status": 404,
+     "headers": {
+      "cache-control": "no-store",
+      "x-request-id": "req_1"
+     },
+     "body": {
+      "api_version": "chain-history/1-proposed",
+      "error": {
+       "code": "method_not_supported",
+       "message": "The path or the JSON-RPC method is not in this contract.",
+       "retryable": false,
+       "retry_after_s": null,
+       "missing": [],
+       "checkpoint": null
+      },
+      "request_id": "req_1",
+      "usage": {
+       "charged": false,
+       "units": "0"
+      }
+     }
+    }
+   },
+   "rpc_example": {
+    "request": {
+     "method": "POST",
+     "path": "/rpc/v1/1",
+     "body": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "method": "debug_traceTransaction",
+      "params": [
+       "0x"
+      ]
+     }
+    },
+    "response": {
+     "status": 200,
+     "headers": {
+      "cache-control": "no-store",
+      "x-request-id": "req_1",
+      "x-history-generation": "gen_1",
+      "x-history-checkpoint": "1000:0x08dab5130672e331d73b68e2107a64730eb44bbaa548090aea2a97595c988498",
+      "x-history-units": "0"
+     },
+     "body": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "error": {
+       "code": -32601,
+       "message": "The path or the JSON-RPC method is not in this contract.",
+       "data": {
+        "code": "method_not_supported",
+        "message": "The path or the JSON-RPC method is not in this contract.",
+        "retryable": false,
+        "retry_after_s": null,
+        "missing": [],
+        "checkpoint": null
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "code": "height_not_final",
+   "http": 409,
+   "rpc": -32020,
+   "retryable": true,
+   "charged": false,
+   "meaning": "The height is above the checkpoint. It is not final yet, so it is not an absence.",
+   "rest_example": {
+    "request": {
+     "method": "GET",
+     "path": "/v1/chains/1/blocks/1001"
+    },
+    "response": {
+     "status": 409,
+     "headers": {
+      "cache-control": "no-store",
+      "x-request-id": "req_1"
+     },
+     "body": {
+      "api_version": "chain-history/1-proposed",
+      "error": {
+       "code": "height_not_final",
+       "message": "The height is above the checkpoint. It is not final yet, so it is not an absence.",
+       "retryable": true,
+       "retry_after_s": null,
+       "missing": [],
+       "checkpoint": {
+        "number": "1000",
+        "hash": "0x08dab5130672e331d73b68e2107a64730eb44bbaa548090aea2a97595c988498"
+       }
+      },
+      "request_id": "req_1",
+      "usage": {
+       "charged": false,
+       "units": "0"
+      }
+     }
+    }
+   },
+   "rpc_example": {
+    "request": {
+     "method": "POST",
+     "path": "/rpc/v1/1",
+     "body": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "method": "eth_getBlockByNumber",
+      "params": [
+       "0x3e9",
+       false
+      ]
+     }
+    },
+    "response": {
+     "status": 200,
+     "headers": {
+      "cache-control": "no-store",
+      "x-request-id": "req_1",
+      "x-history-generation": "gen_1",
+      "x-history-checkpoint": "1000:0x08dab5130672e331d73b68e2107a64730eb44bbaa548090aea2a97595c988498",
+      "x-history-units": "0"
+     },
+     "body": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "error": {
+       "code": -32020,
+       "message": "The height is above the checkpoint. It is not final yet, so it is not an absence.",
+       "data": {
+        "code": "height_not_final",
+        "message": "The height is above the checkpoint. It is not final yet, so it is not an absence.",
+        "retryable": true,
+        "retry_after_s": null,
+        "missing": [],
+        "checkpoint": {
+         "number": "1000",
+         "hash": "0x08dab5130672e331d73b68e2107a64730eb44bbaa548090aea2a97595c988498"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "code": "generation_replaced",
+   "http": 409,
+   "rpc": -32021,
+   "retryable": false,
+   "charged": false,
+   "meaning": "The stored history was replaced. Start again without a cursor: the same request with this cursor never works again.",
+   "rest_example": {
+    "request": {
+     "method": "GET",
+     "path": "/v1/chains/1/addresses/0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1/transfers?kind=erc20&limit=2&cursor=eyJxIjoiW1wiYWRkcmVzc2VzXCIsXCIweGExYTFhMWExYTFhMWExYTFhMWExYTFhMWExYTFhMWExYTFhMWExYTFcIixbXCJraW5kXCIsXCJlcmMyMFwiXV0iLCJjIjoiMSIsInMiOiJzY29wZV9hIiwiZyI6MSwidCI6MTAwMCwibyI6MiwiZSI6MTc5ODg5MjEwMDAwMH0.fd452c29716895034cc14624b3e6c765"
+    },
+    "response": {
+     "status": 409,
+     "headers": {
+      "cache-control": "no-store",
+      "x-request-id": "req_2"
+     },
+     "body": {
+      "api_version": "chain-history/1-proposed",
+      "error": {
+       "code": "generation_replaced",
+       "message": "The stored history was replaced. Start again without a cursor: the same request with this cursor never works again.",
+       "retryable": false,
+       "retry_after_s": null,
+       "missing": [],
+       "checkpoint": null
+      },
+      "request_id": "req_2",
+      "usage": {
+       "charged": false,
+       "units": "0"
+      }
+     }
+    }
+   },
+   "rpc_example": null
+  },
+  {
+   "code": "not_canonical",
+   "http": 409,
+   "rpc": -32023,
+   "retryable": false,
+   "charged": false,
+   "meaning": "The hash was seen and a reorganization replaced it.",
+   "rest_example": null,
+   "rpc_example": {
+    "request": {
+     "method": "POST",
+     "path": "/rpc/v1/1",
+     "body": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "method": "eth_getBlockByHash",
+      "params": [
+       "0x28fcce405b9cbf4212fd61eed156bb1e584d0b2824071c28b193518ba3fa69c3",
+       false
+      ]
+     }
+    },
+    "response": {
+     "status": 200,
+     "headers": {
+      "cache-control": "no-store",
+      "x-request-id": "req_1",
+      "x-history-generation": "gen_1",
+      "x-history-checkpoint": "1000:0x08dab5130672e331d73b68e2107a64730eb44bbaa548090aea2a97595c988498",
+      "x-history-units": "0"
+     },
+     "body": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "error": {
+       "code": -32023,
+       "message": "The hash was seen and a reorganization replaced it.",
+       "data": {
+        "code": "not_canonical",
+        "message": "The hash was seen and a reorganization replaced it.",
+        "retryable": false,
+        "retry_after_s": null,
+        "missing": [],
+        "checkpoint": null
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "code": "cursor_expired",
+   "http": 410,
+   "rpc": null,
+   "retryable": false,
+   "charged": false,
+   "meaning": "The cursor is past its lifetime. Start again without a cursor.",
+   "rest_example": {
+    "request": {
+     "method": "GET",
+     "path": "/v1/chains/1/addresses/0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1/transfers?kind=erc20&limit=2&cursor=eyJxIjoiW1wiYWRkcmVzc2VzXCIsXCIweGExYTFhMWExYTFhMWExYTFhMWExYTFhMWExYTFhMWExYTFhMWExYTFcIixbXCJraW5kXCIsXCJlcmMyMFwiXV0iLCJjIjoiMSIsInMiOiJzY29wZV9hIiwiZyI6MSwidCI6MTAwMCwibyI6MiwiZSI6MTc5ODg5MjEwMDAwMH0.fd452c29716895034cc14624b3e6c765"
+    },
+    "response": {
+     "status": 410,
+     "headers": {
+      "cache-control": "no-store",
+      "x-request-id": "req_2"
+     },
+     "body": {
+      "api_version": "chain-history/1-proposed",
+      "error": {
+       "code": "cursor_expired",
+       "message": "The cursor is past its lifetime. Start again without a cursor.",
+       "retryable": false,
+       "retry_after_s": null,
+       "missing": [],
+       "checkpoint": null
+      },
+      "request_id": "req_2",
+      "usage": {
+       "charged": false,
+       "units": "0"
+      }
+     }
+    }
+   },
+   "rpc_example": null
+  },
+  {
+   "code": "request_too_large",
+   "http": 413,
+   "rpc": -32600,
+   "retryable": false,
+   "charged": false,
+   "meaning": "The body is over the limit.",
+   "rest_example": null,
+   "rpc_example": {
+    "request": {
+     "method": "POST",
+     "path": "/rpc/v1/1",
+     "body": "(65537 bytes)"
+    },
+    "response": {
+     "status": 413,
+     "headers": {
+      "cache-control": "no-store",
+      "x-request-id": "req_1"
+     },
+     "body": {
+      "jsonrpc": "2.0",
+      "id": null,
+      "error": {
+       "code": -32600,
+       "message": "The body is over the limit.",
+       "data": {
+        "code": "request_too_large",
+        "message": "The body is over the limit.",
+        "retryable": false,
+        "retry_after_s": null,
+        "missing": [],
+        "checkpoint": null
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "code": "batch_too_large",
+   "http": 413,
+   "rpc": -32600,
+   "retryable": false,
+   "charged": false,
+   "meaning": "The batch has more members than the limit.",
+   "rest_example": null,
+   "rpc_example": {
+    "request": {
+     "method": "POST",
+     "path": "/rpc/v1/1",
+     "body": [
+      {
+       "jsonrpc": "2.0",
+       "id": 0,
+       "method": "eth_chainId",
+       "params": []
+      },
+      {
+       "jsonrpc": "2.0",
+       "id": 1,
+       "method": "eth_chainId",
+       "params": []
+      },
+      {
+       "jsonrpc": "2.0",
+       "id": 2,
+       "method": "eth_chainId",
+       "params": []
+      },
+      {
+       "jsonrpc": "2.0",
+       "id": 3,
+       "method": "eth_chainId",
+       "params": []
+      },
+      {
+       "jsonrpc": "2.0",
+       "id": 4,
+       "method": "eth_chainId",
+       "params": []
+      },
+      {
+       "jsonrpc": "2.0",
+       "id": 5,
+       "method": "eth_chainId",
+       "params": []
+      },
+      {
+       "jsonrpc": "2.0",
+       "id": 6,
+       "method": "eth_chainId",
+       "params": []
+      },
+      {
+       "jsonrpc": "2.0",
+       "id": 7,
+       "method": "eth_chainId",
+       "params": []
+      },
+      {
+       "jsonrpc": "2.0",
+       "id": 8,
+       "method": "eth_chainId",
+       "params": []
+      },
+      {
+       "jsonrpc": "2.0",
+       "id": 9,
+       "method": "eth_chainId",
+       "params": []
+      },
+      {
+       "jsonrpc": "2.0",
+       "id": 10,
+       "method": "eth_chainId",
+       "params": []
+      },
+      {
+       "jsonrpc": "2.0",
+       "id": 11,
+       "method": "eth_chainId",
+       "params": []
+      },
+      {
+       "jsonrpc": "2.0",
+       "id": 12,
+       "method": "eth_chainId",
+       "params": []
+      },
+      {
+       "jsonrpc": "2.0",
+       "id": 13,
+       "method": "eth_chainId",
+       "params": []
+      },
+      {
+       "jsonrpc": "2.0",
+       "id": 14,
+       "method": "eth_chainId",
+       "params": []
+      },
+      {
+       "jsonrpc": "2.0",
+       "id": 15,
+       "method": "eth_chainId",
+       "params": []
+      },
+      {
+       "jsonrpc": "2.0",
+       "id": 16,
+       "method": "eth_chainId",
+       "params": []
+      },
+      {
+       "jsonrpc": "2.0",
+       "id": 17,
+       "method": "eth_chainId",
+       "params": []
+      },
+      {
+       "jsonrpc": "2.0",
+       "id": 18,
+       "method": "eth_chainId",
+       "params": []
+      },
+      {
+       "jsonrpc": "2.0",
+       "id": 19,
+       "method": "eth_chainId",
+       "params": []
+      },
+      {
+       "jsonrpc": "2.0",
+       "id": 20,
+       "method": "eth_chainId",
+       "params": []
+      }
+     ]
+    },
+    "response": {
+     "status": 413,
+     "headers": {
+      "cache-control": "no-store",
+      "x-request-id": "req_1"
+     },
+     "body": {
+      "jsonrpc": "2.0",
+      "id": null,
+      "error": {
+       "code": -32600,
+       "message": "The batch has more members than the limit.",
+       "data": {
+        "code": "batch_too_large",
+        "message": "The batch has more members than the limit.",
+        "retryable": false,
+        "retry_after_s": null,
+        "missing": [],
+        "checkpoint": null
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "code": "price_changed",
+   "http": 409,
+   "rpc": -32024,
+   "retryable": false,
+   "charged": false,
+   "meaning": "The price changed since it was agreed. Nothing was read.",
+   "rest_example": {
+    "request": {
+     "method": "GET",
+     "path": "/v1/chains/1/blocks/1"
+    },
+    "response": {
+     "status": 409,
+     "headers": {
+      "cache-control": "no-store",
+      "x-request-id": "req_1"
+     },
+     "body": {
+      "api_version": "chain-history/1-proposed",
+      "error": {
+       "code": "price_changed",
+       "message": "The price changed since it was agreed. Nothing was read.",
+       "retryable": false,
+       "retry_after_s": null,
+       "missing": [],
+       "checkpoint": null
+      },
+      "request_id": "req_1",
+      "usage": {
+       "charged": false,
+       "units": "0"
+      }
+     }
+    }
+   },
+   "rpc_example": {
+    "request": {
+     "method": "POST",
+     "path": "/rpc/v1/1",
+     "body": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "method": "eth_getBlockByNumber",
+      "params": [
+       "0x1",
+       false
+      ]
+     }
+    },
+    "response": {
+     "status": 200,
+     "headers": {
+      "cache-control": "no-store",
+      "x-request-id": "req_1",
+      "x-history-generation": "gen_1",
+      "x-history-checkpoint": "1000:0x08dab5130672e331d73b68e2107a64730eb44bbaa548090aea2a97595c988498",
+      "x-history-units": "0"
+     },
+     "body": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "error": {
+       "code": -32024,
+       "message": "The price changed since it was agreed. Nothing was read.",
+       "data": {
+        "code": "price_changed",
+        "message": "The price changed since it was agreed. Nothing was read.",
+        "retryable": false,
+        "retry_after_s": null,
+        "missing": [],
+        "checkpoint": null
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "code": "idempotency_conflict",
+   "http": 409,
+   "rpc": -32025,
+   "retryable": false,
+   "charged": false,
+   "meaning": "This Idempotency-Key was used for another request.",
+   "rest_example": {
+    "request": {
+     "method": "GET",
+     "path": "/v1/chains/1/blocks/1"
+    },
+    "response": {
+     "status": 409,
+     "headers": {
+      "cache-control": "no-store",
+      "x-request-id": "req_1"
+     },
+     "body": {
+      "api_version": "chain-history/1-proposed",
+      "error": {
+       "code": "idempotency_conflict",
+       "message": "This Idempotency-Key was used for another request.",
+       "retryable": false,
+       "retry_after_s": null,
+       "missing": [],
+       "checkpoint": null
+      },
+      "request_id": "req_1",
+      "usage": {
+       "charged": false,
+       "units": "0"
+      }
+     }
+    }
+   },
+   "rpc_example": {
+    "request": {
+     "method": "POST",
+     "path": "/rpc/v1/1",
+     "body": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "method": "eth_getBlockByNumber",
+      "params": [
+       "0x1",
+       false
+      ]
+     }
+    },
+    "response": {
+     "status": 200,
+     "headers": {
+      "cache-control": "no-store",
+      "x-request-id": "req_1",
+      "x-history-generation": "gen_1",
+      "x-history-checkpoint": "1000:0x08dab5130672e331d73b68e2107a64730eb44bbaa548090aea2a97595c988498",
+      "x-history-units": "0"
+     },
+     "body": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "error": {
+       "code": -32025,
+       "message": "This Idempotency-Key was used for another request.",
+       "data": {
+        "code": "idempotency_conflict",
+        "message": "This Idempotency-Key was used for another request.",
+        "retryable": false,
+        "retry_after_s": null,
+        "missing": [],
+        "checkpoint": null
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "code": "request_in_progress",
+   "http": 409,
+   "rpc": -32026,
+   "retryable": true,
+   "charged": false,
+   "meaning": "A request with this Idempotency-Key is still running. Wait for retry_after_s.",
+   "rest_example": {
+    "request": {
+     "method": "GET",
+     "path": "/v1/chains/1/blocks/1"
+    },
+    "response": {
+     "status": 409,
+     "headers": {
+      "cache-control": "no-store",
+      "x-request-id": "req_1",
+      "retry-after": "5"
+     },
+     "body": {
+      "api_version": "chain-history/1-proposed",
+      "error": {
+       "code": "request_in_progress",
+       "message": "A request with this Idempotency-Key is still running. Wait for retry_after_s.",
+       "retryable": true,
+       "retry_after_s": "5",
+       "missing": [],
+       "checkpoint": null
+      },
+      "request_id": "req_1",
+      "usage": {
+       "charged": false,
+       "units": "0"
+      }
+     }
+    }
+   },
+   "rpc_example": {
+    "request": {
+     "method": "POST",
+     "path": "/rpc/v1/1",
+     "body": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "method": "eth_getBlockByNumber",
+      "params": [
+       "0x1",
+       false
+      ]
+     }
+    },
+    "response": {
+     "status": 200,
+     "headers": {
+      "cache-control": "no-store",
+      "x-request-id": "req_1",
+      "x-history-generation": "gen_1",
+      "x-history-checkpoint": "1000:0x08dab5130672e331d73b68e2107a64730eb44bbaa548090aea2a97595c988498",
+      "x-history-units": "0"
+     },
+     "body": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "error": {
+       "code": -32026,
+       "message": "A request with this Idempotency-Key is still running. Wait for retry_after_s.",
+       "data": {
+        "code": "request_in_progress",
+        "message": "A request with this Idempotency-Key is still running. Wait for retry_after_s.",
+        "retryable": true,
+        "retry_after_s": "5",
+        "missing": [],
+        "checkpoint": null
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "code": "repeat_ended",
+   "http": 409,
+   "rpc": -32027,
+   "retryable": false,
+   "charged": false,
+   "meaning": "This Idempotency-Key was paid and its free repeats are over. A new key is a new charge.",
+   "rest_example": {
+    "request": {
+     "method": "GET",
+     "path": "/v1/chains/1/blocks/1"
+    },
+    "response": {
+     "status": 409,
+     "headers": {
+      "cache-control": "no-store",
+      "x-request-id": "req_1"
+     },
+     "body": {
+      "api_version": "chain-history/1-proposed",
+      "error": {
+       "code": "repeat_ended",
+       "message": "This Idempotency-Key was paid and its free repeats are over. A new key is a new charge.",
+       "retryable": false,
+       "retry_after_s": null,
+       "missing": [],
+       "checkpoint": null
+      },
+      "request_id": "req_1",
+      "usage": {
+       "charged": false,
+       "units": "0"
+      }
+     }
+    }
+   },
+   "rpc_example": {
+    "request": {
+     "method": "POST",
+     "path": "/rpc/v1/1",
+     "body": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "method": "eth_getBlockByNumber",
+      "params": [
+       "0x1",
+       false
+      ]
+     }
+    },
+    "response": {
+     "status": 200,
+     "headers": {
+      "cache-control": "no-store",
+      "x-request-id": "req_1",
+      "x-history-generation": "gen_1",
+      "x-history-checkpoint": "1000:0x08dab5130672e331d73b68e2107a64730eb44bbaa548090aea2a97595c988498",
+      "x-history-units": "0"
+     },
+     "body": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "error": {
+       "code": -32027,
+       "message": "This Idempotency-Key was paid and its free repeats are over. A new key is a new charge.",
+       "data": {
+        "code": "repeat_ended",
+        "message": "This Idempotency-Key was paid and its free repeats are over. A new key is a new charge.",
+        "retryable": false,
+        "retry_after_s": null,
+        "missing": [],
+        "checkpoint": null
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "code": "answer_changed",
+   "http": 409,
+   "rpc": -32028,
+   "retryable": false,
+   "charged": false,
+   "meaning": "The answer paid for under this Idempotency-Key is not the same any more. Nothing is sent, and a person decides about the charge.",
+   "rest_example": {
+    "request": {
+     "method": "GET",
+     "path": "/v1/chains/1/blocks/1"
+    },
+    "response": {
+     "status": 409,
+     "headers": {
+      "cache-control": "no-store",
+      "x-request-id": "req_1"
+     },
+     "body": {
+      "api_version": "chain-history/1-proposed",
+      "error": {
+       "code": "answer_changed",
+       "message": "The answer paid for under this Idempotency-Key is not the same any more. Nothing is sent, and a person decides about the charge.",
+       "retryable": false,
+       "retry_after_s": null,
+       "missing": [],
+       "checkpoint": null
+      },
+      "request_id": "req_1",
+      "usage": {
+       "charged": false,
+       "units": "0"
+      }
+     }
+    }
+   },
+   "rpc_example": {
+    "request": {
+     "method": "POST",
+     "path": "/rpc/v1/1",
+     "body": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "method": "eth_getBlockByNumber",
+      "params": [
+       "0x1",
+       false
+      ]
+     }
+    },
+    "response": {
+     "status": 200,
+     "headers": {
+      "cache-control": "no-store",
+      "x-request-id": "req_1",
+      "x-history-generation": "gen_1",
+      "x-history-checkpoint": "1000:0x08dab5130672e331d73b68e2107a64730eb44bbaa548090aea2a97595c988498",
+      "x-history-units": "0"
+     },
+     "body": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "error": {
+       "code": -32028,
+       "message": "The answer paid for under this Idempotency-Key is not the same any more. Nothing is sent, and a person decides about the charge.",
+       "data": {
+        "code": "answer_changed",
+        "message": "The answer paid for under this Idempotency-Key is not the same any more. Nothing is sent, and a person decides about the charge.",
+        "retryable": false,
+        "retry_after_s": null,
+        "missing": [],
+        "checkpoint": null
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "code": "invalid_params",
+   "http": 422,
+   "rpc": -32602,
+   "retryable": false,
+   "charged": false,
+   "meaning": "A parameter has the wrong form.",
+   "rest_example": {
+    "request": {
+     "method": "GET",
+     "path": "/v1/chains/1/blocks/0x1"
+    },
+    "response": {
+     "status": 422,
+     "headers": {
+      "cache-control": "no-store",
+      "x-request-id": "req_1"
+     },
+     "body": {
+      "api_version": "chain-history/1-proposed",
+      "error": {
+       "code": "invalid_params",
+       "message": "A parameter has the wrong form.",
+       "retryable": false,
+       "retry_after_s": null,
+       "missing": [],
+       "checkpoint": null
+      },
+      "request_id": "req_1",
+      "usage": {
+       "charged": false,
+       "units": "0"
+      }
+     }
+    }
+   },
+   "rpc_example": {
+    "request": {
+     "method": "POST",
+     "path": "/rpc/v1/1",
+     "body": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "method": "eth_getBlockByNumber",
+      "params": [
+       "0x01",
+       false
+      ]
+     }
+    },
+    "response": {
+     "status": 200,
+     "headers": {
+      "cache-control": "no-store",
+      "x-request-id": "req_1",
+      "x-history-generation": "gen_1",
+      "x-history-checkpoint": "1000:0x08dab5130672e331d73b68e2107a64730eb44bbaa548090aea2a97595c988498",
+      "x-history-units": "0"
+     },
+     "body": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "error": {
+       "code": -32602,
+       "message": "A parameter has the wrong form.",
+       "data": {
+        "code": "invalid_params",
+        "message": "A parameter has the wrong form.",
+        "retryable": false,
+        "retry_after_s": null,
+        "missing": [],
+        "checkpoint": null
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "code": "unsupported_block_tag",
+   "http": 422,
+   "rpc": -32602,
+   "retryable": false,
+   "charged": false,
+   "meaning": "latest, safe and pending are not final. Use finalized, earliest or a height.",
+   "rest_example": null,
+   "rpc_example": {
+    "request": {
+     "method": "POST",
+     "path": "/rpc/v1/1",
+     "body": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "method": "eth_getBlockByNumber",
+      "params": [
+       "latest",
+       false
+      ]
+     }
+    },
+    "response": {
+     "status": 200,
+     "headers": {
+      "cache-control": "no-store",
+      "x-request-id": "req_1",
+      "x-history-generation": "gen_1",
+      "x-history-checkpoint": "1000:0x08dab5130672e331d73b68e2107a64730eb44bbaa548090aea2a97595c988498",
+      "x-history-units": "0"
+     },
+     "body": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "error": {
+       "code": -32602,
+       "message": "latest, safe and pending are not final. Use finalized, earliest or a height.",
+       "data": {
+        "code": "unsupported_block_tag",
+        "message": "latest, safe and pending are not final. Use finalized, earliest or a height.",
+        "retryable": false,
+        "retry_after_s": null,
+        "missing": [],
+        "checkpoint": null
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "code": "cursor_invalid",
+   "http": 422,
+   "rpc": null,
+   "retryable": false,
+   "charged": false,
+   "meaning": "The cursor is malformed, or belongs to another query, chain or project.",
+   "rest_example": {
+    "request": {
+     "method": "GET",
+     "path": "/v1/chains/1/addresses/0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1/transfers?kind=erc20&limit=2&from_block=1&cursor=eyJxIjoiW1wiYWRkcmVzc2VzXCIsXCIweGExYTFhMWExYTFhMWExYTFhMWExYTFhMWExYTFhMWExYTFhMWExYTFcIixbXCJraW5kXCIsXCJlcmMyMFwiXV0iLCJjIjoiMSIsInMiOiJzY29wZV9hIiwiZyI6MSwidCI6MTAwMCwibyI6MiwiZSI6MTc5ODg5MjEwMDAwMH0.fd452c29716895034cc14624b3e6c765"
+    },
+    "response": {
+     "status": 422,
+     "headers": {
+      "cache-control": "no-store",
+      "x-request-id": "req_2"
+     },
+     "body": {
+      "api_version": "chain-history/1-proposed",
+      "error": {
+       "code": "cursor_invalid",
+       "message": "The cursor is malformed, or belongs to another query, chain or project.",
+       "retryable": false,
+       "retry_after_s": null,
+       "missing": [],
+       "checkpoint": null
+      },
+      "request_id": "req_2",
+      "usage": {
+       "charged": false,
+       "units": "0"
+      }
+     }
+    }
+   },
+   "rpc_example": null
+  },
+  {
+   "code": "range_too_large",
+   "http": 422,
+   "rpc": -32005,
+   "retryable": false,
+   "charged": false,
+   "meaning": "The block range is over the limit.",
+   "rest_example": {
+    "request": {
+     "method": "GET",
+     "path": "/v1/chains/1/logs?from_block=0&to_block=2000&address=0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3"
+    },
+    "response": {
+     "status": 422,
+     "headers": {
+      "cache-control": "no-store",
+      "x-request-id": "req_1"
+     },
+     "body": {
+      "api_version": "chain-history/1-proposed",
+      "error": {
+       "code": "range_too_large",
+       "message": "The block range is over the limit.",
+       "retryable": false,
+       "retry_after_s": null,
+       "missing": [],
+       "checkpoint": null
+      },
+      "request_id": "req_1",
+      "usage": {
+       "charged": false,
+       "units": "0"
+      }
+     }
+    }
+   },
+   "rpc_example": {
+    "request": {
+     "method": "POST",
+     "path": "/rpc/v1/1",
+     "body": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "method": "eth_getLogs",
+      "params": [
+       {
+        "fromBlock": "earliest",
+        "toBlock": "finalized",
+        "address": "0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3"
+       }
+      ]
+     }
+    },
+    "response": {
+     "status": 200,
+     "headers": {
+      "cache-control": "no-store",
+      "x-request-id": "req_1",
+      "x-history-generation": "gen_1",
+      "x-history-checkpoint": "2000:0x826d16b6ba517d05255f96501717684d5efbc943bbfeb9be21a4a689d5768903",
+      "x-history-units": "0"
+     },
+     "body": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "error": {
+       "code": -32005,
+       "message": "The block range is over the limit.",
+       "data": {
+        "code": "range_too_large",
+        "message": "The block range is over the limit.",
+        "retryable": false,
+        "retry_after_s": null,
+        "missing": [],
+        "checkpoint": null
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "code": "result_too_large",
+   "http": 422,
+   "rpc": -32005,
+   "retryable": false,
+   "charged": false,
+   "meaning": "More results than one answer may hold. Use a smaller range, or the paged REST route.",
+   "rest_example": null,
+   "rpc_example": {
+    "request": {
+     "method": "POST",
+     "path": "/rpc/v1/1",
+     "body": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "method": "eth_getBlockByNumber",
+      "params": [
+       "0x1",
+       false
+      ]
+     }
+    },
+    "response": {
+     "status": 200,
+     "headers": {
+      "cache-control": "no-store",
+      "x-request-id": "req_1",
+      "x-history-generation": "gen_1",
+      "x-history-checkpoint": "1000:0x08dab5130672e331d73b68e2107a64730eb44bbaa548090aea2a97595c988498",
+      "x-history-units": "0"
+     },
+     "body": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "error": {
+       "code": -32005,
+       "message": "More results than one answer may hold. Use a smaller range, or the paged REST route.",
+       "data": {
+        "code": "result_too_large",
+        "message": "More results than one answer may hold. Use a smaller range, or the paged REST route.",
+        "retryable": false,
+        "retry_after_s": null,
+        "missing": [],
+        "checkpoint": null
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "code": "history_unavailable",
+   "http": 422,
+   "rpc": -32002,
+   "retryable": false,
+   "charged": false,
+   "meaning": "Part of what was asked is outside the measured ranges. The answer is unknown, not empty.",
+   "rest_example": {
+    "request": {
+     "method": "GET",
+     "path": "/v1/chains/1/logs?from_block=400&to_block=700&address=0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3"
+    },
+    "response": {
+     "status": 422,
+     "headers": {
+      "cache-control": "no-store",
+      "x-request-id": "req_1"
+     },
+     "body": {
+      "api_version": "chain-history/1-proposed",
+      "error": {
+       "code": "history_unavailable",
+       "message": "Part of what was asked is outside the measured ranges. The answer is unknown, not empty.",
+       "retryable": false,
+       "retry_after_s": null,
+       "missing": [
+        {
+         "from": "500",
+         "to": "599",
+         "reason": "not_ingested"
+        }
+       ],
+       "checkpoint": {
+        "number": "1000",
+        "hash": "0x08dab5130672e331d73b68e2107a64730eb44bbaa548090aea2a97595c988498"
+       }
+      },
+      "request_id": "req_1",
+      "usage": {
+       "charged": false,
+       "units": "0"
+      }
+     }
+    }
+   },
+   "rpc_example": {
+    "request": {
+     "method": "POST",
+     "path": "/rpc/v1/1",
+     "body": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "method": "eth_getLogs",
+      "params": [
+       {
+        "fromBlock": "0x190",
+        "toBlock": "0x2bc",
+        "address": "0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3"
+       }
+      ]
+     }
+    },
+    "response": {
+     "status": 200,
+     "headers": {
+      "cache-control": "no-store",
+      "x-request-id": "req_1",
+      "x-history-generation": "gen_1",
+      "x-history-checkpoint": "1000:0x08dab5130672e331d73b68e2107a64730eb44bbaa548090aea2a97595c988498",
+      "x-history-units": "0"
+     },
+     "body": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "error": {
+       "code": -32002,
+       "message": "Part of what was asked is outside the measured ranges. The answer is unknown, not empty.",
+       "data": {
+        "code": "history_unavailable",
+        "message": "Part of what was asked is outside the measured ranges. The answer is unknown, not empty.",
+        "retryable": false,
+        "retry_after_s": null,
+        "missing": [
+         {
+          "from": "500",
+          "to": "599",
+          "reason": "not_ingested"
+         }
+        ],
+        "checkpoint": {
+         "number": "1000",
+         "hash": "0x08dab5130672e331d73b68e2107a64730eb44bbaa548090aea2a97595c988498"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "code": "rate_limited",
+   "http": 429,
+   "rpc": -32005,
+   "retryable": true,
+   "charged": false,
+   "meaning": "Too many requests. Wait for retry_after_s.",
+   "rest_example": {
+    "request": {
+     "method": "GET",
+     "path": "/v1/chains/1/blocks/1"
+    },
+    "response": {
+     "status": 429,
+     "headers": {
+      "cache-control": "no-store",
+      "x-request-id": "req_1",
+      "retry-after": "5"
+     },
+     "body": {
+      "api_version": "chain-history/1-proposed",
+      "error": {
+       "code": "rate_limited",
+       "message": "Too many requests. Wait for retry_after_s.",
+       "retryable": true,
+       "retry_after_s": "5",
+       "missing": [],
+       "checkpoint": null
+      },
+      "request_id": "req_1",
+      "usage": {
+       "charged": false,
+       "units": "0"
+      }
+     }
+    }
+   },
+   "rpc_example": {
+    "request": {
+     "method": "POST",
+     "path": "/rpc/v1/1",
+     "body": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "method": "eth_getBlockByNumber",
+      "params": [
+       "0x1",
+       false
+      ]
+     }
+    },
+    "response": {
+     "status": 200,
+     "headers": {
+      "cache-control": "no-store",
+      "x-request-id": "req_1",
+      "x-history-generation": "gen_1",
+      "x-history-checkpoint": "1000:0x08dab5130672e331d73b68e2107a64730eb44bbaa548090aea2a97595c988498",
+      "x-history-units": "0"
+     },
+     "body": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "error": {
+       "code": -32005,
+       "message": "Too many requests. Wait for retry_after_s.",
+       "data": {
+        "code": "rate_limited",
+        "message": "Too many requests. Wait for retry_after_s.",
+        "retryable": true,
+        "retry_after_s": "5",
+        "missing": [],
+        "checkpoint": null
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "code": "inconsistent_source",
+   "http": 502,
+   "rpc": -32022,
+   "retryable": true,
+   "charged": false,
+   "meaning": "Two sources disagreed, or an answer failed its check. Nothing is returned.",
+   "rest_example": {
+    "request": {
+     "method": "GET",
+     "path": "/v1/chains/1/blocks/1"
+    },
+    "response": {
+     "status": 502,
+     "headers": {
+      "cache-control": "no-store",
+      "x-request-id": "req_1"
+     },
+     "body": {
+      "api_version": "chain-history/1-proposed",
+      "error": {
+       "code": "inconsistent_source",
+       "message": "Two sources disagreed, or an answer failed its check. Nothing is returned.",
+       "retryable": true,
+       "retry_after_s": null,
+       "missing": [],
+       "checkpoint": null
+      },
+      "request_id": "req_1",
+      "usage": {
+       "charged": false,
+       "units": "0"
+      }
+     }
+    }
+   },
+   "rpc_example": {
+    "request": {
+     "method": "POST",
+     "path": "/rpc/v1/1",
+     "body": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "method": "eth_getBlockByNumber",
+      "params": [
+       "0x1",
+       false
+      ]
+     }
+    },
+    "response": {
+     "status": 200,
+     "headers": {
+      "cache-control": "no-store",
+      "x-request-id": "req_1",
+      "x-history-generation": "gen_1",
+      "x-history-checkpoint": "1000:0x08dab5130672e331d73b68e2107a64730eb44bbaa548090aea2a97595c988498",
+      "x-history-units": "0"
+     },
+     "body": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "error": {
+       "code": -32022,
+       "message": "Two sources disagreed, or an answer failed its check. Nothing is returned.",
+       "data": {
+        "code": "inconsistent_source",
+        "message": "Two sources disagreed, or an answer failed its check. Nothing is returned.",
+        "retryable": true,
+        "retry_after_s": null,
+        "missing": [],
+        "checkpoint": null
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "code": "source_unavailable",
+   "http": 503,
+   "rpc": -32003,
+   "retryable": true,
+   "charged": false,
+   "meaning": "The source did not answer.",
+   "rest_example": {
+    "request": {
+     "method": "GET",
+     "path": "/v1/chains/1/blocks/1"
+    },
+    "response": {
+     "status": 503,
+     "headers": {
+      "cache-control": "no-store",
+      "x-request-id": "req_1"
+     },
+     "body": {
+      "api_version": "chain-history/1-proposed",
+      "error": {
+       "code": "source_unavailable",
+       "message": "The source did not answer.",
+       "retryable": true,
+       "retry_after_s": null,
+       "missing": [],
+       "checkpoint": null
+      },
+      "request_id": "req_1",
+      "usage": {
+       "charged": false,
+       "units": "0"
+      }
+     }
+    }
+   },
+   "rpc_example": {
+    "request": {
+     "method": "POST",
+     "path": "/rpc/v1/1",
+     "body": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "method": "eth_getBlockByNumber",
+      "params": [
+       "0x1",
+       false
+      ]
+     }
+    },
+    "response": {
+     "status": 200,
+     "headers": {
+      "cache-control": "no-store",
+      "x-request-id": "req_1",
+      "x-history-generation": "gen_1",
+      "x-history-checkpoint": "1000:0x08dab5130672e331d73b68e2107a64730eb44bbaa548090aea2a97595c988498",
+      "x-history-units": "0"
+     },
+     "body": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "error": {
+       "code": -32003,
+       "message": "The source did not answer.",
+       "data": {
+        "code": "source_unavailable",
+        "message": "The source did not answer.",
+        "retryable": true,
+        "retry_after_s": null,
+        "missing": [],
+        "checkpoint": null
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "code": "not_enabled",
+   "http": 503,
+   "rpc": -32014,
+   "retryable": false,
+   "charged": false,
+   "meaning": "This chain, method or kind of access is not switched on.",
+   "rest_example": {
+    "request": {
+     "method": "GET",
+     "path": "/v1/chains/1/blocks/1"
+    },
+    "response": {
+     "status": 503,
+     "headers": {
+      "cache-control": "no-store",
+      "x-request-id": "req_1"
+     },
+     "body": {
+      "api_version": "chain-history/1-proposed",
+      "error": {
+       "code": "not_enabled",
+       "message": "This chain, method or kind of access is not switched on.",
+       "retryable": false,
+       "retry_after_s": null,
+       "missing": [],
+       "checkpoint": null
+      },
+      "request_id": "req_1",
+      "usage": {
+       "charged": false,
+       "units": "0"
+      }
+     }
+    }
+   },
+   "rpc_example": {
+    "request": {
+     "method": "POST",
+     "path": "/rpc/v1/1",
+     "body": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "method": "eth_getBlockByNumber",
+      "params": [
+       "0x1",
+       false
+      ]
+     }
+    },
+    "response": {
+     "status": 200,
+     "headers": {
+      "cache-control": "no-store",
+      "x-request-id": "req_1",
+      "x-history-generation": "gen_1",
+      "x-history-checkpoint": "1000:0x08dab5130672e331d73b68e2107a64730eb44bbaa548090aea2a97595c988498",
+      "x-history-units": "0"
+     },
+     "body": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "error": {
+       "code": -32014,
+       "message": "This chain, method or kind of access is not switched on.",
+       "data": {
+        "code": "not_enabled",
+        "message": "This chain, method or kind of access is not switched on.",
+        "retryable": false,
+        "retry_after_s": null,
+        "missing": [],
+        "checkpoint": null
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "code": "authority_unavailable",
+   "http": 503,
+   "rpc": -32015,
+   "retryable": true,
+   "charged": false,
+   "meaning": "The key could not be checked, and nothing is served without that check.",
+   "rest_example": {
+    "request": {
+     "method": "GET",
+     "path": "/v1/chains/1/blocks/1"
+    },
+    "response": {
+     "status": 503,
+     "headers": {
+      "cache-control": "no-store",
+      "x-request-id": "req_1"
+     },
+     "body": {
+      "api_version": "chain-history/1-proposed",
+      "error": {
+       "code": "authority_unavailable",
+       "message": "The key could not be checked, and nothing is served without that check.",
+       "retryable": true,
+       "retry_after_s": null,
+       "missing": [],
+       "checkpoint": null
+      },
+      "request_id": "req_1",
+      "usage": {
+       "charged": false,
+       "units": "0"
+      }
+     }
+    }
+   },
+   "rpc_example": {
+    "request": {
+     "method": "POST",
+     "path": "/rpc/v1/1",
+     "body": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "method": "eth_getBlockByNumber",
+      "params": [
+       "0x1",
+       false
+      ]
+     }
+    },
+    "response": {
+     "status": 200,
+     "headers": {
+      "cache-control": "no-store",
+      "x-request-id": "req_1",
+      "x-history-generation": "gen_1",
+      "x-history-checkpoint": "1000:0x08dab5130672e331d73b68e2107a64730eb44bbaa548090aea2a97595c988498",
+      "x-history-units": "0"
+     },
+     "body": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "error": {
+       "code": -32015,
+       "message": "The key could not be checked, and nothing is served without that check.",
+       "data": {
+        "code": "authority_unavailable",
+        "message": "The key could not be checked, and nothing is served without that check.",
+        "retryable": true,
+        "retry_after_s": null,
+        "missing": [],
+        "checkpoint": null
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "code": "at_capacity",
+   "http": 503,
+   "rpc": -32016,
+   "retryable": true,
+   "charged": false,
+   "meaning": "The service is full. Wait for retry_after_s.",
+   "rest_example": {
+    "request": {
+     "method": "GET",
+     "path": "/v1/chains/1/blocks/1"
+    },
+    "response": {
+     "status": 503,
+     "headers": {
+      "cache-control": "no-store",
+      "x-request-id": "req_1",
+      "retry-after": "5"
+     },
+     "body": {
+      "api_version": "chain-history/1-proposed",
+      "error": {
+       "code": "at_capacity",
+       "message": "The service is full. Wait for retry_after_s.",
+       "retryable": true,
+       "retry_after_s": "5",
+       "missing": [],
+       "checkpoint": null
+      },
+      "request_id": "req_1",
+      "usage": {
+       "charged": false,
+       "units": "0"
+      }
+     }
+    }
+   },
+   "rpc_example": {
+    "request": {
+     "method": "POST",
+     "path": "/rpc/v1/1",
+     "body": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "method": "eth_getBlockByNumber",
+      "params": [
+       "0x1",
+       false
+      ]
+     }
+    },
+    "response": {
+     "status": 200,
+     "headers": {
+      "cache-control": "no-store",
+      "x-request-id": "req_1",
+      "x-history-generation": "gen_1",
+      "x-history-checkpoint": "1000:0x08dab5130672e331d73b68e2107a64730eb44bbaa548090aea2a97595c988498",
+      "x-history-units": "0"
+     },
+     "body": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "error": {
+       "code": -32016,
+       "message": "The service is full. Wait for retry_after_s.",
+       "data": {
+        "code": "at_capacity",
+        "message": "The service is full. Wait for retry_after_s.",
+        "retryable": true,
+        "retry_after_s": "5",
+        "missing": [],
+        "checkpoint": null
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "code": "billing_unavailable",
+   "http": 503,
+   "rpc": -32017,
+   "retryable": true,
+   "charged": false,
+   "meaning": "The charge cannot be booked now, so nothing is served.",
+   "rest_example": {
+    "request": {
+     "method": "GET",
+     "path": "/v1/chains/1/blocks/1"
+    },
+    "response": {
+     "status": 503,
+     "headers": {
+      "cache-control": "no-store",
+      "x-request-id": "req_1"
+     },
+     "body": {
+      "api_version": "chain-history/1-proposed",
+      "error": {
+       "code": "billing_unavailable",
+       "message": "The charge cannot be booked now, so nothing is served.",
+       "retryable": true,
+       "retry_after_s": null,
+       "missing": [],
+       "checkpoint": null
+      },
+      "request_id": "req_1",
+      "usage": {
+       "charged": false,
+       "units": "0"
+      }
+     }
+    }
+   },
+   "rpc_example": {
+    "request": {
+     "method": "POST",
+     "path": "/rpc/v1/1",
+     "body": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "method": "eth_getBlockByNumber",
+      "params": [
+       "0x1",
+       false
+      ]
+     }
+    },
+    "response": {
+     "status": 200,
+     "headers": {
+      "cache-control": "no-store",
+      "x-request-id": "req_1",
+      "x-history-generation": "gen_1",
+      "x-history-checkpoint": "1000:0x08dab5130672e331d73b68e2107a64730eb44bbaa548090aea2a97595c988498",
+      "x-history-units": "0"
+     },
+     "body": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "error": {
+       "code": -32017,
+       "message": "The charge cannot be booked now, so nothing is served.",
+       "data": {
+        "code": "billing_unavailable",
+        "message": "The charge cannot be booked now, so nothing is served.",
+        "retryable": true,
+        "retry_after_s": null,
+        "missing": [],
+        "checkpoint": null
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "code": "charge_unconfirmed",
+   "http": 503,
+   "rpc": -32029,
+   "retryable": true,
+   "charged": null,
+   "meaning": "Nobody confirmed whether the charge was booked, and nothing was sent. Repeat with the same Idempotency-Key: it is not charged twice.",
+   "rest_example": {
+    "request": {
+     "method": "GET",
+     "path": "/v1/chains/1/blocks/1"
+    },
+    "response": {
+     "status": 503,
+     "headers": {
+      "cache-control": "no-store",
+      "x-request-id": "req_1"
+     },
+     "body": {
+      "api_version": "chain-history/1-proposed",
+      "error": {
+       "code": "charge_unconfirmed",
+       "message": "Nobody confirmed whether the charge was booked, and nothing was sent. Repeat with the same Idempotency-Key: it is not charged twice.",
+       "retryable": true,
+       "retry_after_s": null,
+       "missing": [],
+       "checkpoint": null
+      },
+      "request_id": "req_1",
+      "usage": null
+     }
+    }
+   },
+   "rpc_example": {
+    "request": {
+     "method": "POST",
+     "path": "/rpc/v1/1",
+     "body": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "method": "eth_getBlockByNumber",
+      "params": [
+       "0x1",
+       false
+      ]
+     }
+    },
+    "response": {
+     "status": 200,
+     "headers": {
+      "cache-control": "no-store",
+      "x-request-id": "req_1",
+      "x-history-generation": "gen_1",
+      "x-history-checkpoint": "1000:0x08dab5130672e331d73b68e2107a64730eb44bbaa548090aea2a97595c988498",
+      "x-history-units": "unknown"
+     },
+     "body": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "error": {
+       "code": -32029,
+       "message": "Nobody confirmed whether the charge was booked, and nothing was sent. Repeat with the same Idempotency-Key: it is not charged twice.",
+       "data": {
+        "code": "charge_unconfirmed",
+        "message": "Nobody confirmed whether the charge was booked, and nothing was sent. Repeat with the same Idempotency-Key: it is not charged twice.",
+        "retryable": true,
+        "retry_after_s": null,
+        "missing": [],
+        "checkpoint": null
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "code": "timeout",
+   "http": 504,
+   "rpc": -32004,
+   "retryable": true,
+   "charged": false,
+   "meaning": "The read took too long.",
+   "rest_example": {
+    "request": {
+     "method": "GET",
+     "path": "/v1/chains/1/blocks/1"
+    },
+    "response": {
+     "status": 504,
+     "headers": {
+      "cache-control": "no-store",
+      "x-request-id": "req_1"
+     },
+     "body": {
+      "api_version": "chain-history/1-proposed",
+      "error": {
+       "code": "timeout",
+       "message": "The read took too long.",
+       "retryable": true,
+       "retry_after_s": null,
+       "missing": [],
+       "checkpoint": null
+      },
+      "request_id": "req_1",
+      "usage": {
+       "charged": false,
+       "units": "0"
+      }
+     }
+    }
+   },
+   "rpc_example": {
+    "request": {
+     "method": "POST",
+     "path": "/rpc/v1/1",
+     "body": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "method": "eth_getBlockByNumber",
+      "params": [
+       "0x1",
+       false
+      ]
+     }
+    },
+    "response": {
+     "status": 200,
+     "headers": {
+      "cache-control": "no-store",
+      "x-request-id": "req_1",
+      "x-history-generation": "gen_1",
+      "x-history-checkpoint": "1000:0x08dab5130672e331d73b68e2107a64730eb44bbaa548090aea2a97595c988498",
+      "x-history-units": "0"
+     },
+     "body": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "error": {
+       "code": -32004,
+       "message": "The read took too long.",
+       "data": {
+        "code": "timeout",
+        "message": "The read took too long.",
+        "retryable": true,
+        "retry_after_s": null,
+        "missing": [],
+        "checkpoint": null
+       }
+      }
+     }
+    }
+   }
+  }
+ ]
+}

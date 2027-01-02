@@ -2970,6 +2970,39 @@
    ]
   },
   {
+   "id": "chain-history",
+   "owner_issue": 1873,
+   "status": "draft",
+   "doc": "docs/api/chain-history/README.md",
+   "files": [
+    "docs/api/chain-history/openapi.json",
+    "docs/api/chain-history/rpc-methods.json",
+    "docs/api/chain-history/errors.json",
+    "scripts/chain-history-spec.mjs",
+    "scripts/chain-history-contract.mjs"
+   ],
+   "consumers": [
+    {
+     "issue": 1874
+    },
+    {
+     "issue": 1880
+    },
+    {
+     "issue": 1881
+    },
+    {
+     "issue": 1882
+    },
+    {
+     "issue": 1885
+    },
+    {
+     "issue": 1886
+    }
+   ]
+  },
+  {
    "id": "developer-keys",
    "owner_issue": 798,
    "status": "draft",
