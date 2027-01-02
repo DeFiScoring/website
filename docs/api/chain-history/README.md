@@ -88,7 +88,7 @@ is refused before any source is asked.
 - The order is block, transaction, log, then place within the log.
 - All pages of one query are read at the checkpoint of the first page, also when
   new blocks become final meanwhile.
-- A cursor belongs to one query, chain, generation, checkpoint and key. It lives
+- A cursor belongs to one query, chain, generation, checkpoint and project. It lives
   15 minutes from the first page, and a later page does not extend that.
 - `next_cursor` null is the end.
 
@@ -101,8 +101,19 @@ A batch holds at most 20 members. Each is answered and counted by itself, in the
 order of the request. A refused member counts 0. A member without an id gets no
 answer, so it is not run and counts 0. A batch over the limit runs nothing.
 
-Only an answer counts, and an empty page or a proven absence is an answer. No
-error is ever charged. `quote.price` is null because no tariff is approved.
+Only an answer counts, and an empty page or a proven absence is an answer. A
+refusal is never charged. `eth_chainId` asks no source and is free.
+`quote.price` is null because no tariff is approved.
+
+**Repeating a paid request:** send an `Idempotency-Key` of your own, up to 64
+letters, digits and `_ . : -`. The same request under the same key is charged
+once, also when its answer got lost. In a batch each member is charged by itself
+under that one key, and a changed batch is a conflict. Free repeats end after a
+number and a time that the tariff sets. Name both ends of a range and a fixed
+height, so that the repeat asks for the same answer.
+
+In one case the charge is open: `charge_unconfirmed` has `usage` null. Nothing
+was sent. The same key settles it without a second charge.
 
 ## Open
 

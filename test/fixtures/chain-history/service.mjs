@@ -3,7 +3,7 @@
 // the examples. It is not the service: no route, key, price or node.
 import { createHash } from "node:crypto";
 import { makeValidator } from "../../lib/schema-lite.mjs";
-import { API_VERSION, CHAINS, COVERAGE_METHODS, ERRORS, LIMITS, NOT_INCLUDED, RPC_METHODS, SCHEMAS, TRANSFER_KINDS } from "../../../scripts/chain-history-spec.mjs";
+import { API_VERSION, CHAINS, COVERAGE_METHODS, ERRORS, LIMITS, NOT_INCLUDED, RETRY_AFTER, RPC_METHODS, SCHEMAS, TRANSFER_KINDS } from "../../../scripts/chain-history-spec.mjs";
 
 export const T0 = Date.parse("2027-01-02T12:00:00.000Z");
 const HEAD = 1000, TRANSFER = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef";
@@ -247,7 +247,7 @@ export function createService({ now = T0, fault = () => null, keys = { "sample-k
     }
   }
 
-  const detail = (code, extra = {}) => ({ code, message: ERRORS[code].meaning, retryable: ERRORS[code].retryable, retry_after_s: ERRORS[code].rpc === -32005 && ERRORS[code].retryable ? "5" : null, missing: extra.missing ?? [], checkpoint: extra.checkpoint ?? null });
+  const detail = (code, extra = {}) => ({ code, message: ERRORS[code].meaning, retryable: ERRORS[code].retryable, retry_after_s: RETRY_AFTER.includes(code) ? "5" : null, missing: extra.missing ?? [], checkpoint: extra.checkpoint ?? null });
   const rpcFail = (id, code, extra) => ({ jsonrpc: "2.0", id, error: { code: ERRORS[code].rpc, message: ERRORS[code].meaning, data: detail(code, extra) } });
   const caught = (e) => (e instanceof Refused ? e : (() => { throw e; })());
 
@@ -258,7 +258,7 @@ export function createService({ now = T0, fault = () => null, keys = { "sample-k
     const stop = (e) => {
       const http = ERRORS[e.code].http;
       if (detail(e.code).retry_after_s) headers["retry-after"] = detail(e.code).retry_after_s;
-      return { status: http, headers, body: rpc ? rpcFail(null, e.code, e.extra) : { api_version: API_VERSION, error: detail(e.code, e.extra), request_id: "req_" + seq, usage: { charged: false, units: "0" } } };
+      return { status: http, headers, body: rpc ? rpcFail(null, e.code, e.extra) : { api_version: API_VERSION, error: detail(e.code, e.extra), request_id: "req_" + seq, usage: ERRORS[e.code].charged === null ? null : { charged: false, units: "0" } } };
     };
     try {
       const scope = Object.hasOwn(keys, key ?? "") ? keys[key] : refuse("unauthenticated");
@@ -283,9 +283,9 @@ export function createService({ now = T0, fault = () => null, keys = { "sample-k
           if (r.id === undefined) { units.push("0"); return null; }   // a notification gets no answer, so it is not run
           const f = fault(r.method, i); if (f) refuse(f);
           dispatched.push(r.method);
-          const result = rpcCall(c, r); units.push("1");
+          const result = rpcCall(c, r); units.push(RPC_METHODS[r.method].coverage ? "1" : "0");
           return { jsonrpc: "2.0", id, result };
-        } catch (e) { const x = caught(e); units.push("0"); return rpcFail(id, x.code, x.extra); }
+        } catch (e) { const x = caught(e); units.push(ERRORS[x.code].charged === null ? "unknown" : "0"); return rpcFail(id, x.code, x.extra); }
       });
       Object.assign(headers, { "x-history-generation": "gen_" + gen.get(c.id), "x-history-checkpoint": head + ":" + c.bh(head), "x-history-units": units.join(",") });
       const sent = out.filter(Boolean);

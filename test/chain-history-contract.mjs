@@ -70,12 +70,13 @@ console.log("Errors");
 eq("each code has an entry, and no code more", errors.map((e) => e.code), Object.keys(C.ERRORS));
 for (const e of errors) {
   const r = e.rest_example?.response, j = e.rpc_example?.response;
-  const restOk = !r || (r.status === e.http && !validate("ErrorAnswer", r.body).length && r.body.error.code === e.code && r.body.usage.charged === false && r.body.usage.units === "0" && !("data" in r.body));
-  const rpcOk = !j || (!validate("RpcFailure", j.body).length && j.body.error.code === e.rpc && j.body.error.data.code === e.code && !("result" in j.body) && (j.headers["x-history-units"] ?? "0") === "0");
+  const restOk = !r || (r.status === e.http && !validate("ErrorAnswer", r.body).length && r.body.error.code === e.code && (e.charged === null ? r.body.usage === null : r.body.usage.charged === false && r.body.usage.units === "0") && !("data" in r.body));
+  const rpcOk = !j || (!validate("RpcFailure", j.body).length && j.body.error.code === e.rpc && j.body.error.data.code === e.code && !("result" in j.body) && (j.headers["x-history-units"] ?? "0") === (e.charged === null ? "unknown" : "0"));
   check(`${e.code}: has an example, fits, charges nothing and returns no data`, (r || j) && restOk && rpcOk, { r, j });
 }
 check("every failure of the chain interface has a counterpart", ["method_not_supported", "source_unavailable", "rate_limited", "inconsistent_source", "range_too_large", "timeout"].every((c) => c in C.ERRORS) && ERROR_CODES.length === 7, ERROR_CODES);
-check("rate_limited says when to come back, on both transports", errors.filter((e) => e.code === "rate_limited").every((e) => e.rest_example.response.headers["retry-after"] === "5" && e.rpc_example.response.body.error.data.retry_after_s === "5"));
+eq("only an unconfirmed charge leaves the usage open", errors.filter((e) => e.charged !== false).map((e) => e.code), ["charge_unconfirmed"]);
+check("a full or throttled service says when to come back, on both transports", C.RETRY_AFTER.length === 3 && errors.filter((e) => C.RETRY_AFTER.includes(e.code)).every((e) => e.rest_example.response.headers["retry-after"] === "5" && e.rpc_example.response.body.error.data.retry_after_s === "5"));
 
 console.log("Absent, unknown, not final, replaced, throttled");
 {
@@ -137,7 +138,7 @@ console.log("Batches");
   const s = createService({ fault: (name, i) => (i === 2 ? "timeout" : null) });
   const r = post(s, "1", [call("a", "eth_chainId"), call("b", "eth_sendRawTransaction", "0x"), call("c", "eth_chainId"), call("d", "eth_getTransactionReceipt", s.tx("1", 101)), 5, { jsonrpc: "2.0", method: "eth_chainId", params: [] }]);
   eq("members succeed and fail one by one", r.body.map((x) => [x.id, x.error?.data.code ?? "ok"]), [["a", "ok"], ["b", "method_not_supported"], ["c", "timeout"], ["d", "ok"], [null, "invalid_request"]]);
-  eq("each member is counted by itself, and only an answer counts", r.headers["x-history-units"], "1,0,0,1,0,0");
+  eq("each member is counted by itself, and only an answer that asked a source counts", r.headers["x-history-units"], "0,0,0,1,0,0");
   check("the mixed answer fits its schema", !validate("RpcBatch", r.body).length, validate("RpcBatch", r.body));
   const many = (n) => Array.from({ length: n }, (_, i) => call(i, "eth_chainId"));
   eq("batch limit: the last allowed size and one more", [post(createService(), "1", many(C.LIMITS.batch_members)).body.length, post(createService(), "1", many(C.LIMITS.batch_members + 1)).status, post(createService(), "1", []).status], [C.LIMITS.batch_members, 413, 400]);
