@@ -428,5 +428,39 @@ console.log("What is written down");
   eq("grants, prices and switches use the same names for methods", METHODS.length, 10);
 }
 
+console.log("One fault of the ledger or of a source, in a batch (second review)");
+{
+  const quick = { deadline_ms: 200, settle_ms: 100 }, twenty = Array.from({ length: 20 }, (_, i) => call(i, "eth_getBlockByNumber", "0x1", false));
+  const w = world({ limits: quick }); let asked = 0, most = 0; w.hooks["source:live"] = never; w.hooks.status = () => { most = Math.max(most, ++asked); return never().finally(() => asked--); };
+  const t = Date.now(), r = await batch(w, twenty, once("b")), ms = Date.now() - t;
+  check("20 members and a ledger that hangs: all charges are asked for at once, and the pool place is free in time", ms < 1200 && most === 20 && r.body.length === 20 && r.body.every((x) => x.error?.data.code === "timeout") && r.headers["x-history-units"] === Array(20).fill("unknown").join() && w.state.pools.user_reads === 3, [ms, most, r.headers["x-history-units"], w.state.pools]);
+
+  const four = [1, 2, 3, 4].map((i) => call(i, "eth_getBlockByNumber", "0x" + i, false)), said = (x) => x.body.map?.((m) => m.error?.data.code ?? "ok") ?? [code(x)];
+  const broken = (bad) => { let real, n = 0; const x = world({ parts: { ledgerFor: (org) => { if (bad(++n)) throw new Error("https://ledger.example/secret"); return real(org); } } }); const ok = (org) => Object.fromEntries(["reserve", "capture", "release", "reverse", "status"].map((op) => [op, async (a) => x.ledgers.get(org)[op](op === "status" ? a.key : a)])); real = ok; return x; };
+  const a = broken((n) => n === 3), ra = await batch(a, four, once("b"));
+  eq("no ledger for one member: only that one is refused, and the others are answered and charged", [ra.status, said(ra), ra.headers["x-history-units"], a.spent(), /secret/.test(ra.text)], [200, ["ok", "ok", "billing_unavailable", "ok"], "1,1,0,1", { used: 3, held: 0 }, false]);
+  const b = broken((n) => n >= 3), rb = await batch(b, four, once("b"));
+  eq("and where the ledger cannot be asked about the charge either, it is unknown", [said(rb), rb.headers["x-history-units"], b.spent()], [["ok", "ok", "billing_unavailable", "billing_unavailable"], "1,1,unknown,unknown", { used: 2, held: 0 }]);
+
+  const c = world({ second: true, credits: 100 });
+  const s = world({ stored: true }); const src = s.parts.chains[1].sources[0], made = src.artifact; src.artifact = (op) => { if (op.height === 2) throw new Error("https://origin.example/secret"); return made(op); };
+  const rs = await batch(s, four); eq("a source that fails to say what it is: that member is refused, free, and can be asked again", [said(rs), rs.headers["x-history-units"], s.spent(), /secret/.test(rs.text)], [["ok", "source_unavailable", "ok", "ok"], "1,0,1,1", { used: 3, held: 0 }, false]);
+  c.parts.chains[1].sources[0].artifact = down; const rc = await c.ask(block); eq("the next source still answers then", [rc.status, c.steps.filter((x) => x.startsWith("source:")), c.spent().used], [200, ["source:second"], 1]);
+  let once2 = 0; const late = world({ stored: true }), lsrc = late.parts.chains[1].sources[0], lmade = lsrc.artifact; lsrc.artifact = (op) => { if (++once2 === 2) down(); return lmade(op); };
+  eq("also when it fails at the second look, before the hold", [code(await late.ask(block)), late.sources(), late.spent()], ["source_unavailable", 0, { used: 0, held: 0 }]);
+  const odd = world(); let n = 0; odd.parts.chains[1].head = async () => { if (++n === 2) return { checkpoint: { get number() { throw new Error("https://origin.example/secret"); } } }; return { generation: "gen_1", checkpoint: { number: "1000", hash: "0x" + "1".repeat(64) } }; };
+  const ro = await batch(odd, four); check("an error nobody expected stays with its member, without its text, and never as 'not charged'", said(ro).join() === "ok,source_unavailable,ok,ok" && ro.headers["x-history-units"] === "1,unknown,1,1" && !/secret/.test(ro.text), [said(ro), ro.headers["x-history-units"]]);
+}
+{
+  let at = 0; const L = createLimiter({ limits: { ...LIMITS, organization_failed_per_minute: 2, organization_open: 2 }, now: () => at });
+  const old = await L.reading({ organization: "o" }); at = 60_000; await L.reading({ organization: "o" }); await L.reading({ organization: "o" }); old.back();
+  eq("a place given back in the next minute does not lower the count of that minute", (await L.reading({ organization: "o" })).ok, false);
+  const w = world(); let n = 0; w.hooks.authority = () => { if (++n === 2) w.edit("a", (r) => { r.grant.territory = "US"; }); };
+  const r = await w.ask(coverage); eq("coverage goes by the grant as it is at the end", [r.status, code(r)], [403, "rights_denied"]);
+  const y = world(); let k = 0; y.hooks.authority = () => { if (++k === 2) y.edit("a", (r) => { r.grant.methods = r.grant.methods.filter((m) => m !== "eth_getLogs"); }); };
+  const ry = await y.ask(coverage); eq("and a method that left the grant meanwhile is shown as a gap", ry.body.data?.methods.filter((m) => m.gaps[0]?.reason === "no_right").map((m) => m.method), ["logs"]);
+  const x = world(); x.parts.chains[1].sources[0].live = undefined; eq("a source that does not say what it is has no coverage to show", [code(await x.ask(coverage)), x.steps.includes("coverage")], ["rights_denied", false]);
+}
+
 console.log(`\n${pass}/${pass + fail} passed`);
 if (fail) process.exit(1);

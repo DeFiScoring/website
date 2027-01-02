@@ -94,6 +94,10 @@ has no customer, request id, cursor or receipt, so organizations can share it, a
 each pays by itself. An absence is never kept, because it holds only up to one
 checkpoint.
 
+**In a batch, a fault stays with its member.** An error of the ledger or of a source
+refuses that member only. The others are answered and charged. The charges of all
+refused members are looked up at the same time, within one `settle_ms`.
+
 ## What the parts must provide
 
 - **Every source** says `live: true`, or gives the `artifact` it reads with its own
@@ -102,8 +106,10 @@ checkpoint.
   then below that of the answer.
 - **#1879, store:** `createReader` fits as it is. Tried with the code of #1906 at
   `f410f9f3`: blocks, transactions, receipts and absences are served unchanged.
-  Missing for the coverage route: `measured` for each method, and rows for state
-  and transfers. Until then that route refuses.
+  Until coverage is complete, that route refuses. It has to be put together from
+  several parts: the reader gives the blocks to receipts, the indexes logs and
+  transfers, the state store its own row. `measured` comes from whoever holds the
+  evidence that an independent source checked every block, never from the store.
 - **#1880, indexes:** `blockByHash(hash, pin)`, `logs(…)` and `transfers(…)` as
   described in `store-source.js`. The gateway signs the cursor. `next` is the
   index's own place, as text of up to 512 characters. Without an index those reads
