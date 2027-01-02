@@ -185,8 +185,8 @@ check("without a head read just before, the token list is not asked for", headle
   world({ txlist: { status: "1", message: "OK", result: [{ ...FIRST, blockNumber: String(HEAD + 1) }] } });
   check("a first transaction above the head that the answer would name is no answer", failed(await make("etherscan").indexFirstTransaction({ address: WALLET }), "unavailable", "beyond_head"));
   world();
-  const loud = await make("moralis", "ethereum", { head: () => { throw new Error("https://node.example.com/?key=" + KEYS.MORALIS_KEY); } }).indexTokenHoldings({ address: WALLET });
-  check("a head that fails with a text passes no text on", failed(loud, "unavailable", "no_head") && !JSON.stringify(loud).includes("example.com"), loud);
+  const loud = await make("moralis", "ethereum", { head: () => { throw new Error("LEAKED-TEXT key=" + KEYS.MORALIS_KEY); } }).indexTokenHoldings({ address: WALLET });
+  check("a head that fails with a text passes no text on", failed(loud, "unavailable", "no_head") && !["LEAKED-TEXT", KEYS.MORALIS_KEY].some((t) => JSON.stringify(loud).includes(t)), loud);
 }
 
 /* ---------- budget and secrets ---------- */
