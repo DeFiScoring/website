@@ -202,6 +202,13 @@ async function one(limits, opts) { await set("fx-a:ethereum", { ...FREE, ...limi
     seen.length = 0;
     check("egress sends nothing after the end, whoever holds the slots", await ask({ fetch: hang, budget: { acquire: () => () => {} } }) === "timeout" && seen.length === 0, seen.length);
   }
+  // The limiter gets the same end as the request, from both kinds of source.
+  {
+    const genesis = { id: "ethereum", expected_network_id: "eip155:1", expected_genesis_hash: chain.genesisHash }, got = [], end = new AbortController();
+    await createManagedAdapter(env, { provider: "etherscan", chain: genesis, fetch: never, timeoutMs: 10, verified: new Map(), acquire: async (signal) => { got.push(signal); return () => {}; } }).getHead({ tag: "latest" });
+    await rpcCall(env, { endpointId: "fx-a:ethereum", method: "eth_blockNumber" }, { signal: end.signal, fetch: fetchStub, budget: { acquire: (_row, o) => { got.push(o?.signal); return () => {}; } } });
+    check("the limiter is told when the request ends", got.length === 2 && got[0]?.aborted === true && got[1] === end.signal, got.length);
+  }
   // Shadow reads that are still under way when settle() ends.
   {
     const lim = instance(); sent = []; await set("fx-a:ethereum", { ...FREE, rate_concurrency: 8 });
@@ -246,6 +253,10 @@ async function one(limits, opts) { await set("fx-a:ethereum", { ...FREE, ...limi
   check("a slot is given back once, however often that is asked", b.inflight("s") === 1, b.inflight("s"));
   t = 999; const still = b.inflight("s"); t = 1000;
   check("a slot that nobody gives back ends by itself after its time", still === 1 && b.inflight("s") === 0 && code(() => b.acquire(two)) === "ok" && code(() => b.acquire(two)) === "ok" && code(() => b.acquire(two)) === "concurrency_exhausted");
+  // Here nothing but acquire() looks at the slots, as at run time: inflight() clears old ones itself.
+  const c = createBudget({ clock: () => t, slotMs: 1000 }), lone = { id: "l", rate_concurrency: 1 }; t = 0; c.acquire(lone);
+  t = 999; const soon = code(() => c.acquire(lone)); t = 1000;
+  check("acquire() itself lets go of a slot whose time is over", soon === "concurrency_exhausted" && code(() => c.acquire(lone)) === "ok", soon);
   const d = createBudget({ clock: () => t }); t = 0; d.acquire({ id: "d" }); t = 29_999; const held = d.inflight("d"); t = 30_000;
   check("without a time given that is 30 seconds, more than any request may take", held === 1 && d.inflight("d") === 0);
   const rate = { id: "r", rate_requests: 2, rate_interval_s: 10, rate_burst: 3 }, take = (n) => Array.from({ length: n }, () => code(() => b.acquire(rate))).filter((x) => x === "ok").length;
