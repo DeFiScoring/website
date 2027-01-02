@@ -1,0 +1,112 @@
+# Proposed Chain History contract (#1873)
+
+**No service exists.** There is no host, key, node, price or start date, and no
+chain is promised. This folder says how such a service would have to answer, so
+that the parts of [#1871](https://github.com/DeFiScoring/website/issues/1871)
+can be built against one text. Every value in it is invented.
+
+It is separate from `/api/*`, `/api/v1` and [`/v2`](../v2/README.md). Those do
+not change, and their keys and limits give no right to this one.
+
+| File | What it holds |
+|---|---|
+| `openapi.json` | The REST paths, the JSON-RPC path and all schemas |
+| `rpc-methods.json` | The JSON-RPC methods, their parameters, and what is left out and why |
+| `errors.json` | Each error code with a real REST and JSON-RPC answer. Shared by all parts |
+| `examples.json` | Ten requests with answers for each of the five chains |
+| `client.mjs` | A client to copy: fetch a receipt, page through transfers |
+
+The JSON files are generated. Edit `scripts/chain-history-spec.mjs`, then run
+`node scripts/chain-history-contract.mjs`. `--check` fails if a file is stale.
+The answers come from `test/fixtures/chain-history/service.mjs`, which runs
+offline. `test/chain-history-contract.mjs` checks all of it.
+
+## Chains
+
+1 Ethereum, 10 OP Mainnet, 8453 Base, 42161 Arbitrum One, 137 Polygon PoS. The
+path holds the EIP-155 number. Each answer also gives `caip2`, such as
+`eip155:10`. Another chain is `chain_not_supported`.
+
+## Two notations
+
+- **REST:** whole numbers are decimal strings, exact at any size. Amounts are in
+  the smallest unit. Nothing is a JavaScript number.
+- **JSON-RPC:** canonical hex as the chains use it. Zero is `0x0`, and `0x`,
+  `0x00` and `null` are not numbers. The request id comes back as it was sent.
+
+## What every answer says about itself
+
+- `checkpoint`: the final block that bounds the answer, with its hash. Nothing
+  above it is served. `latest`, `safe` and `pending` are refused by name.
+- `finality`: how finality was decided, in the terms of
+  [finality-and-checkpoints](../../data-contracts/finality-and-checkpoints.md).
+  The values in the examples are samples. No policy is approved by this text.
+- `generation`: changes when stored history is replaced.
+- `observed_at`, `request_id` and `usage`.
+
+JSON-RPC has no room for these in the body. The headers `X-History-Checkpoint`,
+`X-History-Generation` and `X-History-Units` carry them.
+
+## Coverage
+
+`GET /v1/chains/{id}/coverage` lists ranges for each method: headers, bodies,
+transactions, receipts, logs, state and each kind of transfer. Both ends of a
+range are included. Ranges and gaps together fill 0 to the checkpoint.
+
+- One method never vouches for another. Headers from block 0 say nothing about
+  receipts.
+- A range needs every block checked against an independent source. One probe or
+  a sample is not enough. Nothing measured means `none`.
+- Not covered at all: internal calls, movements that only a trace shows, bridge
+  matching and prices.
+
+## Five answers that must not be mixed up
+
+| Situation | REST | JSON-RPC |
+|---|---|---|
+| It does not exist, and the whole history was searched | 200, `data` null, `absence.searched` | `result` null |
+| Nothing happened in a covered range | 200, empty list, `page.searched` | empty list |
+| Part of it is not covered | 422 `history_unavailable`, with the gaps in `missing` | error -32002 |
+| It is above the checkpoint | 409 `height_not_final` | error -32020 |
+| A reorganization replaced the block | | error -32023 `not_canonical` |
+| Too many requests | 429 `rate_limited`, with `Retry-After` | error -32005 |
+
+An unknown answer is never `null`, `0` or an empty list. A receipt from before
+Ethereum had a status field gives `status` null with its reason, not success.
+
+## Log filters
+
+The same rules hold on both transports. A range needs both ends and holds at
+most 2,000 blocks; JSON-RPC takes a block hash instead. An address or a first
+topic is required. A topic position is one value, a list of up to 10 (any of
+them), or open. An empty list is refused and does not mean "any". An unknown key
+is refused before any source is asked.
+
+## Pages
+
+- The order is block, transaction, log, then place within the log.
+- All pages of one query are read at the checkpoint of the first page, also when
+  new blocks become final meanwhile.
+- A cursor belongs to one query, chain, generation, checkpoint and key. It lives
+  15 minutes from the first page, and a later page does not extend that.
+- `next_cursor` null is the end.
+
+Transfers: a transfer to oneself is one entry. A mint comes from the zero
+address. An entry with amount 0 is kept. A failed transaction moves nothing.
+
+## Batches and counting
+
+A batch holds at most 20 members. Each is answered and counted by itself, in the
+order of the request. A refused member counts 0. A member without an id gets no
+answer, so it is not run and counts 0. A batch over the limit runs nothing.
+
+Only an answer counts, and an empty page or a proven absence is an answer. No
+error is ever charged. `quote.price` is null because no tariff is approved.
+
+## Open
+
+- The limits in `x-limits` are proposals. None comes from a measurement.
+- `eth_call` and `eth_getProof` are left out. `rpc-methods.json` has the reasons.
+- Keys, rights and billing belong to #1872, #1881 and #1882. Their refusals have
+  codes here, and their rules do not.
+- The service, its host and its start need the owner's decision.
