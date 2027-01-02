@@ -92,6 +92,8 @@ console.log("Absent, unknown, not final, replaced, throttled");
   eq("a replaced block is named as replaced", rpcCode(s, "eth_getBlockByHash", s.world.get("1").orphan, false), "not_canonical");
   const un = [899, 900, 949, 950].map((n) => get(s, `/v1/chains/8453/blocks/${n}`));
   eq("a stored block that no second source has checked is not served, with that reason", un.map((r) => [r.status, r.body.error?.missing[0]?.reason ?? null]), [[200, null], [422, "not_checked"], [422, "not_checked"], [200, null]]);
+  const txOf = (o, ...p) => s.handle({ method: "POST", path: "/rpc/v1/" + o, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: p[0], params: p.slice(1) }) }).body, why = (r) => r.error?.data.missing[0]?.reason ?? "served";
+  eq("an answer needs every method it carries: whole transactions in a block, the logs in a receipt", [why(txOf("10", "eth_getBlockByNumber", "0x5", false)), why(txOf("10", "eth_getBlockByNumber", "0x5", true)), why(txOf("8453", "eth_getTransactionReceipt", s.tx("8453", 600))), why(txOf("8453", "eth_getTransactionByHash", s.tx("8453", 600)))], ["served", "not_ingested", "not_checked", "served"]);
   const lost = s.handle({ method: "POST", path: "/rpc/v1/8453", body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "eth_getBlockByHash", params: ["0x" + "9".repeat(64), false] }) }).body;
   eq("and while such a gap exists, an unknown block hash is not called absent", ["result" in lost, lost.error?.data.code, lost.error?.data.missing[0]?.reason], [false, "history_unavailable", "not_checked"]);
   eq("the block of a gap's edge is served, the gap is not", ["499", "500", "599", "600"].map((n) => get(s, `${at1}/logs?from_block=${n}&to_block=${n}&address=${TOKEN}`).status), [200, 422, 422, 200]);
