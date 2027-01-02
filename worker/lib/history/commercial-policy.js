@@ -215,6 +215,7 @@ export function storedDecision(rec, artifact, request, now) {
     if (made.length !== 1) return no('provenance_missing', { grant_id: g.grant_id });
     const row = rec.grants.find((x) => x.grant_id === g.grant_id);
     if (made[0].version !== g.version && !row.covers_versions.includes(made[0].version)) return no('grant_version_changed', { grant_id: g.grant_id });
+    if (made[0].version === g.version && a.stored_at < day(row.effective)) return no('stored_before_grant', { grant_id: g.grant_id });
   }
   // A grant that the present decision does not know was part of it: what it covered is unknown.
   if (a.grants.some((x) => !d.grants.some((g) => g.grant_id === x?.grant_id))) return no('provenance_mismatch');
@@ -249,6 +250,7 @@ export function disposal(rec, artifact, now) {
     const ended = grantState(g, now);
     if (!ended) {
       if (m.version !== g.version && !g.covers_versions.includes(m.version)) return 'unset'; // the terms it was made under are gone
+      if (m.version === g.version && artifact.stored_at < day(g.effective)) return 'unset'; // it cannot have been made under them
       const keep = g.retention_s[artifact.store], age = now - artifact.stored_at;
       if (g.rights[artifact.store] !== 'permitted' || !Number.isFinite(age)) return 'unset';
       return keep !== 'term' && age >= keep * 1000 ? 'delete' : 'keep';
