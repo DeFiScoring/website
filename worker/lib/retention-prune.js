@@ -1,11 +1,35 @@
 // Retention job shared by the existing scheduled and manual handlers.
 import { pruneJobRuns } from "./jobs.js";
-import { pruneInBlocks } from "./prune-blocks.js";
+import { PRUNE_BLOCK, PRUNE_CAP, pruneInBlocks } from "./prune-blocks.js";
 import { expireReviewTelemetry } from "./risk/review-telemetry-writer.js";
 import { TIERS } from "./tiers.js";
 
 /** Saved scenario runs are kept for one year (owner decision, 2026-12-23, #231). */
 export const SCENARIO_RUN_RETENTION_DAYS = 365;
+
+/** After a decision, the copy of a challenged answer and the member's note are kept this long (owner decision, 2026-12-26, #806). */
+export const ANSWER_REVIEW_COPY_DAYS = 180;
+/** Days after which a request that nobody decided ends and its copy is erased. null: the owner has not chosen, so none ends (#806). */
+export const ANSWER_REVIEW_UNDECIDED_DAYS = null;
+
+/** End and erase undecided requests older than `days`, in blocks. The end and the erasure are one transaction. { ended, more, error? } */
+async function endUndecidedReviews(db, days, { block = PRUNE_BLOCK, cap = PRUNE_CAP } = {}) {
+  const now = Date.now(), cut = now - days * 24 * 60 * 60 * 1000;
+  let ended = 0;
+  try {
+    while (ended < cap) {
+      const size = Math.min(block, cap - ended);
+      const [r] = await db.batch([
+        db.prepare("INSERT INTO answer_challenge_events (challenge_id, seq, state, actor_kind, actor_id, at) SELECT c.id, (SELECT MAX(seq) + 1 FROM answer_challenge_events WHERE challenge_id = c.id), 'expired', 'system', 'retention', ? FROM answer_challenges c WHERE c.content_json IS NOT NULL AND c.created_at < ? AND NOT EXISTS (SELECT 1 FROM answer_challenge_events e WHERE e.challenge_id = c.id AND e.state IN ('decided','withdrawn','expired')) LIMIT ?").bind(now, cut, size),
+        db.prepare("UPDATE answer_challenges SET content_json = NULL WHERE content_json IS NOT NULL AND created_at < ? AND EXISTS (SELECT 1 FROM answer_challenge_events e WHERE e.challenge_id = answer_challenges.id AND e.state = 'expired')").bind(cut),
+      ]);
+      const n = r?.meta?.changes || 0;
+      ended += n;
+      if (n < size) return { ended, more: false };
+    }
+    return { ended, more: true };
+  } catch (error) { return { ended, more: true, error }; }
+}
 
 /**
  * Days that scores are kept for: the longest history a plan sells as a number of
@@ -13,7 +37,7 @@ export const SCENARIO_RUN_RETENTION_DAYS = 365;
  */
 export const SOLD_HISTORY_DAYS = Math.max(...Object.values(TIERS).map((t) => t.limits["history.days"]).filter((days) => days < 36500));
 
-export async function runRetentionPrune(env, limits) {
+export async function runRetentionPrune(env, limits, { undecidedDays = ANSWER_REVIEW_UNDECIDED_DAYS } = {}) {
   if (!env.HEALTH_DB) return { ok: false, reason: "no HEALTH_DB binding" };
   const days = parseInt(env.DATA_RETENTION_DAYS || "180", 10);
   const cutoffMs = Date.now() - days * 24 * 60 * 60 * 1000;
@@ -42,6 +66,25 @@ export async function runRetentionPrune(env, limits) {
   // scenario_runs (#231, migration 0066). Off until the owner turns it on.
   if (env.SCENARIO_RUN_PRUNE_ENABLED === "true") {
     await prune("scenario_runs", "DELETE FROM scenario_runs WHERE rowid IN (SELECT rowid FROM scenario_runs WHERE created_at < ? LIMIT ?)", [Date.now() - SCENARIO_RUN_RETENTION_DAYS * 24 * 60 * 60 * 1000]);
+  }
+  // Challenged answers (#806, migration 0087): the copy and the note go, the decision stays, because
+  // the page needs it to keep a withdrawn answer hidden. No switch: turning reviews off must not
+  // keep the copies. Before 0087 is applied there is no table, and that is not a failure.
+  {
+    const r = await pruneInBlocks(env.HEALTH_DB, "UPDATE answer_challenges SET content_json = NULL WHERE id IN (SELECT c.id FROM answer_challenge_events e JOIN answer_challenges c ON c.id = e.challenge_id WHERE e.state = 'decided' AND e.at < ? AND c.content_json IS NOT NULL LIMIT ?)", [Date.now() - ANSWER_REVIEW_COPY_DAYS * 24 * 60 * 60 * 1000], limits);
+    if (!/no such table: (?:main\.)?answer_challenge/.test(String(r.error?.message ?? ""))) {
+      if (!r.error || r.deleted) summary.deleted.answer_review_copies = r.deleted;
+      if (r.error) { summary.ok = false; summary.answer_review_copies_error = "retention_query_failed"; }
+      else if (r.more) summary.remaining.push("answer_review_copies");
+    }
+    if (Number.isInteger(undecidedDays) && undecidedDays > 0) {
+      const u = await endUndecidedReviews(env.HEALTH_DB, undecidedDays, limits);
+      if (!/no such table: (?:main\.)?answer_challenge/.test(String(u.error?.message ?? ""))) {
+        if (!u.error || u.ended) summary.deleted.answer_reviews_undecided = u.ended;
+        if (u.error) { summary.ok = false; summary.answer_reviews_undecided_error = "retention_query_failed"; }
+        else if (u.more) summary.remaining.push("answer_reviews_undecided");
+      }
+    }
   }
   // Review usage figures (#802): 180 days, also while writing is switched off.
   try {

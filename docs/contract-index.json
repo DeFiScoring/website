@@ -736,10 +736,10 @@
   {
    "slot": "0087",
    "file": "0087_answer_challenges.sql",
-   "status": "planned",
+   "status": "main",
    "owner_issue": 806,
-   "pr": 1809,
-   "note": "claimed by DFS-20261225-S08B on #200 (issuecomment-8076010255); answer_challenges and answer_challenge_events: challenged assistant answers and their human review; triggers keep the history and refuse a self-review; additive, written only when ANSWER_REVIEW_ENABLED is \"true\", unset"
+   "note": "claimed by DFS-20261225-S08B on #200 (issuecomment-8076010255); answer_challenges and answer_challenge_events: challenged assistant answers and their human review; triggers keep the history and refuse a self-review; additive, written only when ANSWER_REVIEW_ENABLED is \"true\", unset",
+   "sha256": "87ad8bdcf6e45496e8128db3c29cb32c0b8a8e4abca98b076e1c04afea6dc265"
   },
   {
    "slot": "0088",
@@ -1883,6 +1883,18 @@
    "owner_issue": 164,
    "migration": "0074",
    "status": "implemented"
+  },
+  {
+   "name": "answer_challenges",
+   "owner_issue": 806,
+   "migration": "0087",
+   "status": "implemented"
+  },
+  {
+   "name": "answer_challenge_events",
+   "owner_issue": 806,
+   "migration": "0087",
+   "status": "implemented"
   }
  ],
  "routes": [
@@ -2682,6 +2694,55 @@
    "owner_issue": 243,
    "status": "planned",
    "note": "staff, recovery.execute, step-up always; dispatched by worker/handlers/admin/governance.js only when ADMIN_ROLES_API_ENABLED is \"true\"; off by default"
+  },
+  {
+   "route": "/api/v1/answer-challenges",
+   "method": "GET",
+   "owner_issue": 806,
+   "status": "planned",
+   "note": "signed-in; declared in ANSWER_CHALLENGE_ROUTES (worker/handlers/answer-challenges.js), not in V1_ROUTES, and dispatched by handleV1 only when ANSWER_REVIEW_ENABLED is \"true\"; off by default. Activation: migration 0087 applied, a reviewer role assigned, privacy wording approved (owner)"
+  },
+  {
+   "route": "/api/v1/answer-challenges",
+   "method": "POST",
+   "owner_issue": 806,
+   "status": "planned",
+   "note": "signed-in; declared in ANSWER_CHALLENGE_ROUTES (worker/handlers/answer-challenges.js), not in V1_ROUTES, and dispatched by handleV1 only when ANSWER_REVIEW_ENABLED is \"true\"; off by default. Activation: migration 0087 applied, a reviewer role assigned, privacy wording approved (owner)"
+  },
+  {
+   "route": "/api/v1/answer-challenges/{id}/withdraw",
+   "method": "POST",
+   "owner_issue": 806,
+   "status": "planned",
+   "note": "signed-in; declared in ANSWER_CHALLENGE_ROUTES (worker/handlers/answer-challenges.js), not in V1_ROUTES, and dispatched by handleV1 only when ANSWER_REVIEW_ENABLED is \"true\"; off by default. Activation: migration 0087 applied, a reviewer role assigned, privacy wording approved (owner)"
+  },
+  {
+   "route": "/api/admin/answer-reviews",
+   "method": "GET",
+   "owner_issue": 806,
+   "status": "planned",
+   "note": "staff, disposition.record; worker/handlers/admin/answer-reviews.js, only when ANSWER_REVIEW_ENABLED is \"true\"; off by default. Activation: migration 0087 applied, a reviewer role assigned, privacy wording approved (owner)"
+  },
+  {
+   "route": "/api/admin/answer-reviews/{id}",
+   "method": "GET",
+   "owner_issue": 806,
+   "status": "planned",
+   "note": "staff, disposition.record; worker/handlers/admin/answer-reviews.js, only when ANSWER_REVIEW_ENABLED is \"true\"; off by default. Activation: migration 0087 applied, a reviewer role assigned, privacy wording approved (owner)"
+  },
+  {
+   "route": "/api/admin/answer-reviews/{id}/take",
+   "method": "POST",
+   "owner_issue": 806,
+   "status": "planned",
+   "note": "staff, disposition.record; worker/handlers/admin/answer-reviews.js, only when ANSWER_REVIEW_ENABLED is \"true\"; off by default. Activation: migration 0087 applied, a reviewer role assigned, privacy wording approved (owner)"
+  },
+  {
+   "route": "/api/admin/answer-reviews/{id}/decide",
+   "method": "POST",
+   "owner_issue": 806,
+   "status": "planned",
+   "note": "staff, disposition.record; worker/handlers/admin/answer-reviews.js, only when ANSWER_REVIEW_ENABLED is \"true\"; off by default. Activation: migration 0087 applied, a reviewer role assigned, privacy wording approved (owner)"
   }
  ],
  "contracts": [

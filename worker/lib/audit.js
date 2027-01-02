@@ -87,6 +87,9 @@ export const ACTIONS = Object.freeze({
   "universe.subject.set":    { criticality: "critical", resource: "universe", fields: ["decision", "reason_code", "override_expires_at", "version"] },
   "universe.source.enable":  { criticality: "critical", resource: "universe", fields: ["enabled", "use", "licence_id", "version"] },
   "universe.source.disable": { criticality: "critical", resource: "universe", fields: ["enabled", "use", "licence_id", "version"] },
+  // Review of a challenged research-assistant answer (#806): ids and states only, never a figure or a person's text.
+  "answer_review.take":   { criticality: "routine",  resource: "answer_challenge", fields: ["state", "version"] },
+  "answer_review.decide": { criticality: "critical", resource: "answer_challenge", fields: ["state", "outcome", "version"] },
   // Steward decisions on correction requests (#158, worker/handlers/admin/corrections.js).
   // The published category, never the reporter's text or contact details.
   "correction.decide":  { criticality: "critical", resource: "correction_request", fields: ["state", "category", "disputed", "op", "lifecycle_event_key", "restatement_ref"] },
@@ -278,6 +281,9 @@ const GUARDS = [
   { re: /credential_(immutable|transition|unverified)/, code: "credential_conflict", status: 409 },   // migration 0033
   // Owner recovery (#243): triggers in the proposed owner_recovery_requests table
   // (test/fixtures/owner/proposed-owner-recovery.sql).
+  // Review of a challenged answer (#806): triggers of migration 0087.
+  { re: /\banswer_review_conflict\b/, code: "version_conflict", status: 409 },
+  { re: /\banswer_review_own_challenge\b/, code: "own_challenge", status: 403 },
   { re: /\brecovery_not_ready\b/, code: "recovery_not_ready", status: 409 },
   { re: /\brecovery_closed\b/, code: "recovery_closed", status: 409 },
   { re: /\brecovery_binding_immutable\b/, code: "recovery_binding_immutable", status: 409 },

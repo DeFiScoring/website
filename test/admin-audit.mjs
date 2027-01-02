@@ -312,7 +312,7 @@ function wellFormed(r, action, outcome) {
   // fails here until someone says how it is audited.
   const READS = ["UsersList", "UserDetail", "IncidentsRead", "UniverseRead", "UniversePreview", "OwnerStatus", "SubsList", "ProviderRegistry",
     "Health", "NodesList", "NodeDetail", "Evidence", "CredentialInventory", "AuditList", "ModelsRead", "RolesList", "RolesMe", "ConsoleRead", "LeadsList", "AlertDeliveries", "CorrectionsQueue"];
-  const DIRECT = ["UserPatch", "SubCancel", "SubRefund", "SubPatch", "UniverseChange", "ComputeImport", "RetentionRun", "Backfill", "LeadPatch", "LeadDelete", "AlertReplay", "AlertReconcile", "CorrectionDecision"];
+  const DIRECT = ["UserPatch", "SubCancel", "SubRefund", "SubPatch", "UniverseChange", "ComputeImport", "RetentionRun", "Backfill", "LeadPatch", "LeadDelete", "AlertReplay", "AlertReconcile", "CorrectionDecision", "AnswerReviews"];
   // Committed with commitAudited inside worker/lib (roles, owner, endpoint and credential modules).
   const IN_LIB = ["RoleGrant", "RoleChange", "RoleRevoke", "RoleRevokeAll", "OwnerBootstrap", "RecoveryRequest", "RecoveryVerify", "RecoveryCancel", "RecoveryComplete",
     "NodeRegister", "NodeTransition", "CredentialAdd", "CredentialOperation"];
