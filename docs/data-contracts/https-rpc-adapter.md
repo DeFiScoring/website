@@ -19,7 +19,7 @@ const { adapter, control } = createHttpsRpcAdapter({
   expected: { networkId: "eip155:<n>", genesisHash },   // from the registry chain row
   transport,                        // { send(body) → JSON-RPC response body, batch? }
   readClass: "published",           // or "interactive" (#208)
-  budget: { dailyCeiling, batchMax },   // from the registry row; null = not enforced here
+  budget: { dailyCeiling, batchMax },   // for this adapter object only; the reader's limits are in request-limits.js
   recentWindow: 128, reverifyMs: 600_000, timeoutMs: 10_000, clock, onRequest,
 });
 ```
@@ -56,6 +56,7 @@ The adapter never holds a URL or a credential.
 | Archive | A non-archival endpoint refuses state reads more than `recentWindow` blocks below the head (`no_archive`) without sending. |
 | Log range | A query wider than the verified `max_log_range` is refused (`range_too_large`) without sending. The node's own range error maps to the same code: `-32005` to `eth_getLogs`. To any other method `-32005` is a request limit (`rate_limited`), so the router asks the next node. |
 | Budget | `dailyCeiling` counts JSON-RPC calls per UTC day, with a batch counting each element. When exhausted, the read returns `rate_limited` with detail `daily_ceiling` and nothing is sent. `rate_limited` is retryable, so the router (#205) falls back. `usage` records counts per method and refused requests for #118. `batchMax` caps batch size. |
+| Limits at run time | In the chain reader the registry row's limits apply to every request (`worker/lib/chain/request-limits.js`): rate and concurrency per Worker instance, and a daily ceiling once the registry has the field and a shared counter exists ([proposal](../decisions/endpoint-request-ceiling.md)). A spent limit is `rate_limited`, so the router asks the next source. A ceiling whose counter does not answer counts as spent. A limit nobody set is not enforced, and the endpoint's status names it in `limits.unset`. A concurrency slot is held until the whole answer was read, ends with the time limit of the request, and ends by itself after 30 seconds: when a Worker request ends early, its clean-up code never runs. |
 | Read class (#208) | `published`: reads above the endpoint's finalized block are refused (`beyond_finalized`), and an endpoint without a finalized tag cannot serve published reads. `interactive`: any block up to the head. State reads always name a block number or hash and return that block's identity. |
 | Block identity | State is read by number, so the adapter confirms that the block at that number is the one the answer names: a replaced block's hash is `not_canonical`, a block replaced during an interactive read is `reorged_during_read`. This costs one more call per interactive state read. A log outside the asked range or address is `malformed`. |
 | Response integrity | Responses are matched by JSON-RPC id. A missing or different id is `malformed` (`response_id_mismatch`). Malformed quantities, hashes or shapes are `malformed`, never a value. |

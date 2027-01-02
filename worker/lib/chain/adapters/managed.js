@@ -17,13 +17,14 @@
 // It does not say that the index had reached that block, so it is never
 // `at_block`, and no published value may rest on it.
 //
-// The requests are those of lib/providers.js, so they count against the scoring
-// budget. Errors carry a code and never a provider's text, which can hold a URL
+// The requests are those of lib/providers.js, sent with the `fetch` of the caller,
+// so they count against its allowance and, by default, the scoring budget. Errors carry a code and never a provider's text, which can hold a URL
 // or a key. Contract: docs/data-contracts/managed-adapter.md.
 // ----------------------------------------------------------------------------
 
 import { CHAINS } from "../../chains.js";
 import { etherscanCall, explorerRefusal, isTxTime, moralisTokens } from "../../providers.js";
+import { scoringFetch } from "../../scoring-fetch.js";
 import { ChainError, defineAdapter } from "../interface.js";
 
 const KEY_OF = Object.freeze({ etherscan: "ETHERSCAN_API_KEY", moralis: "MORALIS_KEY" });
@@ -32,7 +33,7 @@ export const MANAGED_PROVIDERS = Object.freeze(Object.keys(KEY_OF));
 export const managedKey = (env, provider) => (Object.hasOwn(KEY_OF, provider) && env?.[KEY_OF[provider]]) || null;
 
 const REVERIFY_MS = 600_000;
-const identities = new Map(); // chain → when the explorer last showed the right genesis block
+const identities = new Map(); // chain and genesis hash → when the explorer last showed that block
 
 const isHash = (s) => typeof s === "string" && /^0x[0-9a-f]{64}$/i.test(s);
 const isAddr = (s) => typeof s === "string" && /^0x[0-9a-f]{40}$/i.test(s);
@@ -80,27 +81,46 @@ function holdingsOf(rows) {
 }
 
 /**
- * createManagedAdapter(env, { provider, chain, endpointId, head, timeoutMs, clock }) → adapter
+ * createManagedAdapter(env, { provider, chain, endpointId, head, fetch, timeoutMs, clock }) → adapter
  *   provider  "etherscan" | "moralis"
  *   chain     the registry's chain row: id, expected_network_id, expected_genesis_hash
  *   head      for moralis: () => the envelope of a getHead(latest) from a source of this chain
+ *   fetch     sends every request; a caller with an allowance counts them here
+ *   acquire   (signal) => the release function of one request, or throws an EgressError: the limits of the registry row
  */
-export function createManagedAdapter(env, { provider, chain, endpointId = `${provider}:${chain?.id}`, head = null, timeoutMs = 10_000, clock = () => Date.now(), verified = identities } = {}) {
+export function createManagedAdapter(env, { provider, chain, endpointId = `${provider}:${chain?.id}`, head = null, fetch: send = scoringFetch, acquire = null, timeoutMs = 10_000, clock = () => Date.now(), verified = identities } = {}) {
   if (!MANAGED_PROVIDERS.includes(provider)) throw new TypeError("no managed adapter for provider " + provider);
   const config = CHAINS.find((c) => c.id === chain?.id);
   if (!config || chain.expected_network_id !== `eip155:${config.chainId}` || !isHash(chain.expected_genesis_hash)) throw new TypeError("expected identity required");
 
-  /** One request within the time limit, with the key in place before anything is sent. */
-  async function ask(name, send) {
+  /** The endpoint's own limits. A spent one is the source's, and another source may answer. */
+  async function slot(signal) {
+    if (!acquire) return () => {};
+    try { return await acquire(signal); }
+    catch (e) { throw e?.code === "timeout" ? new ChainError("timeout", "timeout") : new ChainError("rate_limited", ["rate_exhausted", "concurrency_exhausted", "daily_ceiling"].includes(e?.code) ? e.code : "limit_unreadable"); }
+  }
+
+  /**
+   * One request within the time limit, with the key in place before anything is sent. It holds its slot until the
+   * whole answer was read. `request` sends through the fetch it is given, which ends with the time limit.
+   */
+  async function ask(name, request) {
     if (!managedKey(env, name)) throw new ChainError("unavailable", "no_credential");
     const limit = new AbortController();
     let timer;
     const late = new Promise((_, no) => { timer = setTimeout(() => { no(new ChainError("timeout", "timeout")); limit.abort(); }, timeoutMs); });
-    try { return await Promise.race([send(limit.signal), late]); }
+    const held = async () => {
+      const release = await slot(limit.signal);
+      try {
+        if (limit.signal.aborted) throw new ChainError("timeout", "timeout");
+        return await request((url, init) => send(url, { ...init, signal: limit.signal }));
+      } finally { release(); }
+    };
+    try { return await Promise.race([held(), late]); }
     catch (e) { throw managedError(e); }
     finally { clearTimeout(timer); }
   }
-  const explorer = (params) => ask("etherscan", (signal) => etherscanCall(config, env, params, signal));
+  const explorer = (params) => ask("etherscan", (via) => etherscanCall(config, env, params, undefined, via));
 
   async function blockAt(number) {
     const b = await explorer({ module: "proxy", action: "eth_getBlockByNumber", tag: "0x" + number.toString(16), boolean: "false" });
@@ -111,13 +131,14 @@ export function createManagedAdapter(env, { provider, chain, endpointId = `${pro
   }
 
   /** The explorer must show this chain's genesis block before any other answer counts. */
+  const identity = `${chain.id}:${lower(chain.expected_genesis_hash)}`;
   async function gate() {
-    const at = verified.get(chain.id);
+    const at = verified.get(identity);
     if (at != null && clock() - at < REVERIFY_MS) return;
-    verified.delete(chain.id);
+    verified.delete(identity);
     const genesis = await blockAt(0);
     if (lower(genesis.hash) !== lower(chain.expected_genesis_hash)) throw new ChainError("wrong_network", "wrong_genesis");
-    verified.set(chain.id, clock());
+    verified.set(identity, clock());
   }
   async function headNow() {
     await gate();
@@ -131,10 +152,11 @@ export function createManagedAdapter(env, { provider, chain, endpointId = `${pro
       const who = address(req);
       if (!config.moralis) throw new ChainError("unsupported", "chain");
       if (!managedKey(env, "moralis")) throw new ChainError("unavailable", "no_credential");
-      const h = head ? await head() : null;
+      let h = null;
+      try { h = await head?.(); } catch { /* no head; its text is not passed on */ }
       if (!h?.ok || h.finality !== "latest") throw new ChainError("unavailable", "no_head");
       const block = { number: h.value.number, hash: h.value.hash };
-      return { value: holdingsOf(await ask("moralis", () => moralisTokens(config, env, who))), block, finality: "latest" };
+      return { value: holdingsOf(await ask("moralis", (via) => moralisTokens(config, env, who, via))), block, finality: "latest" };
     },
   } : {
     async identifyNetwork() {
@@ -163,6 +185,7 @@ export function createManagedAdapter(env, { provider, chain, endpointId = `${pro
       if (!Array.isArray(rows)) throw malformed("transaction_list");
       if (!rows.length) return { value: { none: true }, block, finality: "latest" };
       const blockNumber = whole(rows[0]?.blockNumber, "transaction_block"), timestamp = whole(rows[0].timeStamp, "transaction_time");
+      if (blockNumber > block.number) throw new ChainError("unavailable", "beyond_head");   // mined after the head was read
       if (!isTxTime(timestamp * 1000)) throw malformed("transaction_time");
       return { value: { blockNumber, timestamp }, block, finality: "latest" };
     },

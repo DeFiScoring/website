@@ -154,6 +154,7 @@ export async function discoverMarkets(chain, env, wallet, { reader } = {}) {
 /** Batch helper that degrades to serial ethCall when no node is set up. */
 async function readMany(chain, env, calls, ctx) {
   if (canBatch(chain, env, ctx)) {
+    ctx = { ...ctx, oneByOne: true }; // as below, when the reader fails and no node is set up
     return nodeRpcBatch(chain, env, calls.map((c) => ({
       method: 'eth_call', params: [{ to: c.to, data: c.data }, 'latest'],
     })), ctx).catch(() => []);

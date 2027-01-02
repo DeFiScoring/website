@@ -34,6 +34,7 @@ proves it is needed first (#199); a synthetic one cannot.
   `decimals` come along; `decimals` is `null` when it is not given.
 - Tokens with a balance of zero are left out. Spam is **not** filtered and
   missing decimals are not read: that stays with the caller.
+- A first transaction above that head is refused: it was mined after the head was read.
 - One row that cannot be read, or a token listed twice, fails the whole list.
 - An address without transactions is `{ none: true }`. Any failure is an error.
 
@@ -51,6 +52,11 @@ proves it is needed first (#199); a synthetic one cannot.
 
 The detail is a short code. A provider's own text is never passed on, because it
 can hold a URL or a key.
+
+## Allowance
+
+`fetch` sends every request, so a caller with an allowance counts them. The chain
+reader hands over its own. Without one, the scoring budget counts as before.
 
 ## In the chain reader
 
@@ -73,3 +79,11 @@ off by default.
   address with very many tokens has not been checked against the live service.
 - **Real answers.** The tests use synthetic payloads. They show that the adapter
   agrees with the present code, not that a live provider answers so.
+
+## Request limits
+
+The chain reader gives the adapter `acquire`, which holds every request to the limits of its registry row (#212). A spent
+limit is `rate_limited` with the reason (`rate_exhausted`, `concurrency_exhausted`, `daily_ceiling`), and nothing is sent.
+A request holds its slot until its whole answer was read, and gives it up at the time limit. A slot that comes after the
+time limit is given back and nothing is sent.
+Each chain has its own row, but a provider has one key for all of them: the limits do not add up over chains.

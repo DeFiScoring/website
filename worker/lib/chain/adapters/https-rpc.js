@@ -87,22 +87,31 @@ export function rpcErrorCode(error, method = null) {
  * to JSON-RPC-shaped error bodies here, without any message text.
  */
 export function egressTransport(rpcCall, env, endpointId, opts = {}) {
-  const one = async (req) => {
+  const one = async (req, signal) => {
+    if (signal?.aborted) throw new TransportError("timeout", "timeout");
     try {
-      const r = await rpcCall(env, { endpointId, method: req.method, params: req.params }, opts);
+      const r = await rpcCall(env, { endpointId, method: req.method, params: req.params }, signal ? { ...opts, signal } : opts);
       return { jsonrpc: "2.0", id: req.id, result: r.result };
     } catch (e) {
       const code = e && e.code;
       const rpc = e && e.detail && e.detail.rpc_code;
       if (code === "rpc_error" && rpc != null) return { jsonrpc: "2.0", id: req.id, error: { code: rpc } };
+      if (code === "timeout") throw new TransportError("timeout", "timeout");
+      if (code === "daily_ceiling") throw new TransportError("rate_limited", "daily_ceiling");
       if (code === "rate_exhausted" || code === "concurrency_exhausted") return { jsonrpc: "2.0", id: req.id, error: { code: 429 } };
       if (code === "upstream_error" && e.detail && e.detail.status === 429) return { jsonrpc: "2.0", id: req.id, error: { code: 429 } };
       throw new TransportError(code === "upstream_malformed" ? "malformed" : "unavailable", typeof code === "string" ? code : "transport");
     }
   };
   // egress has no batch call; a batch is sent as sequential single calls, so
-  // the batch capability is never verified through this transport.
-  return { batch: false, async send(body) { return Array.isArray(body) ? Promise.all(body.map(one)) : one(body); } };
+  // the batch capability is never verified through this transport. One after the
+  // other: at once, an endpoint limited to one request could not even be identified.
+  return { batch: false, async send(body, { signal = null } = {}) {
+    if (!Array.isArray(body)) return one(body, signal);
+    const out = [];
+    for (const req of body) out.push(await one(req, signal));
+    return out;
+  } };
 }
 
 /** A transport failure with a closed-set code and a code-only reason. */
@@ -114,7 +123,7 @@ export class TransportError extends Error {
  * createHttpsRpcAdapter(options) → { adapter, control }
  *   endpointId   registry endpoint id (also the adapter id)
  *   expected     { networkId: "eip155:<n>", genesisHash } from the registry chain row
- *   transport    { send(body) → response body, batch?: boolean }
+ *   transport    { send(body, { signal }) → response body, batch?: boolean }; after `signal` nothing more may be sent
  *   readClass    "published" (default) | "interactive"
  *   budget       { dailyCeiling, batchMax } from the registry row; null = not enforced here
  *   recentWindow blocks below head a non-archival node can still serve (default 128)
@@ -159,10 +168,11 @@ export function createHttpsRpcAdapter({
     usage.count += n;
   }
 
-  const withTimeout = (p) => {
+  const withTimeout = (start) => {
+    const end = new AbortController();
     let timer;
-    const t = new Promise((_, rej) => { timer = setTimeout(() => rej(new TransportError("timeout", "timeout")), timeoutMs); });
-    return Promise.race([p, t]).finally(() => clearTimeout(timer));
+    const t = new Promise((_, rej) => { timer = setTimeout(() => { rej(new TransportError("timeout", "timeout")); end.abort(); }, timeoutMs); });
+    return Promise.race([Promise.resolve().then(() => start(end.signal)), t]).finally(() => clearTimeout(timer));
   };
 
   async function send(calls) {
@@ -174,7 +184,7 @@ export function createHttpsRpcAdapter({
     const reqs = calls.map((c) => ({ jsonrpc: "2.0", id: ++rpcSeq, method: c.method, params: c.params || [] }));
     for (const r of reqs) { usage.byMethod[r.method] = (usage.byMethod[r.method] || 0) + 1; onRequest(r.method); }
     let body;
-    try { body = await withTimeout(Promise.resolve().then(() => transport.send(reqs.length === 1 ? reqs[0] : reqs))); }
+    try { body = await withTimeout((signal) => transport.send(reqs.length === 1 ? reqs[0] : reqs, { signal })); }
     catch (e) {
       live();
       verifiedAt = null;   // a failed transport session must re-verify identity before the next data read

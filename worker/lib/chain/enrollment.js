@@ -34,6 +34,7 @@ import { authorize, RETIRE_PERMISSION } from "../permissions.js";
 import { buildAuditRow, commitAudited, requireReason } from "../audit.js";
 import { checkStepUp } from "../step-up.js";
 import { secretDeletePlan } from "./credentials.js";
+import { limitsOf } from "./request-limits.js";
 
 export const WORKFLOW_STATES = Object.freeze([
   "registered", "verifying", "verification_failed", "shadow", "canary", "serving", "quarantined", "retired",
@@ -530,7 +531,7 @@ export async function retire(env, auth, endpointId, { reason, request, now = Dat
   return revoked.length ? { ...res, secret_delete: await secretDeletePlan(db, revoked) } : res;
 }
 
-/** For the console (#244): state, allocation, last verified block and hash. */
+/** For the console (#244): state, allocation, request limits (an unset one is named), last verified block and hash. */
 export async function endpointSummary(db, endpointId) {
   const { ep, provider, capabilities } = await load(db, endpointId);
   const v = await db.prepare("SELECT head_number, head_hash, passed, created_at FROM endpoint_verifications WHERE endpoint_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1").bind(endpointId).first();
@@ -539,6 +540,7 @@ export async function endpointSummary(db, endpointId) {
     id: ep.id, chain_id: ep.chain_id, provider_id: ep.provider_id, owner_class: provider ? provider.owner_class : null, hosting: ep.hosting ?? null,
     state: workflowState(ep), traffic_bps: ep.traffic_bps, version: ep.version,
     last_verified_block: v ? { number: v.head_number, hash: v.head_hash, passed: !!v.passed, at: v.created_at } : null,
+    limits: limitsOf(ep),
     last_shadow: s || null, capabilities: capabilities.map((c) => ({ capability: c.capability, state: c.state })),
   };
 }
