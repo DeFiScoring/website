@@ -30,7 +30,7 @@
     "logs": true,
     "batch": true,
     "max_log_range": 500,
-    "earliest_block": null,
+    "archive_probe_block": null,
     "verified_at": 1797379200000
   },
   "lookbacks": {

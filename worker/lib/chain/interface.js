@@ -40,13 +40,19 @@ export const isLogOf = (l, r) => !!l && l.blockNumber >= r.fromBlock && l.blockN
   && (r.address == null || String(l.address).toLowerCase() === r.address.toLowerCase()) && (r.topics == null || hasTopics(l, r.topics));
 const isStr = (s) => typeof s === "string" && s.length > 0;
 const isDec = (s) => typeof s === "string" && /^(0|[1-9][0-9]*)$/.test(s);
+const same = (a, b) => String(a).toLowerCase() === String(b).toLowerCase();
+const isPlaced = (v) => !!v && isBlockNo(v.blockNumber) && isStr(v.blockHash) && isBlockNo(v.transactionIndex) && !!v.raw && typeof v.raw === "object";
+const isIn = (x, b) => x.blockNumber === b.number && same(x.blockHash, b.hash);
 const blockRef = (r) => r && (isBlockNo(r.block) || isStr(r.blockHash));
 
 /**
  * The closed operation set. `capability` is the registry capability (#204)
  * a source must have *verified* to be routed this operation; `request`
- * validates input; `value` validates the adapter's value; `pinned` says the
- * result must name the block it was read at.
+ * validates input; `value` validates the adapter's value; `of` compares it with
+ * the request and the block; `pinned` says the result must name the block it
+ * was read at. `bodies`, `transactions` and `receipts` are not capabilities the
+ * registry table can hold yet (#1874), so no router serves them: a request for
+ * one finds no eligible endpoint.
  */
 export const OPERATIONS = Object.freeze({
   identifyNetwork: {
@@ -65,6 +71,32 @@ export const OPERATIONS = Object.freeze({
     capability: "latest_block",
     request: (r) => blockRef(r),
     value: (v) => v && isBlockNo(v.number) && isStr(v.hash) && isStr(v.parentHash) && Number.isFinite(v.timestamp),
+    pinned: true,
+  },
+  // The transactions of a block, in order, by hash.
+  getBlockTransactions: {
+    capability: "bodies",
+    request: (r) => blockRef(r),
+    value: (v) => Array.isArray(v) && v.every(isStr),
+    pinned: true,
+  },
+  // One mined transaction. A source that does not have it answers with an error: it cannot know that there is none.
+  // `raw` is the source's own record, kept apart from the typed fields.
+  getTransaction: {
+    capability: "transactions",
+    request: (r) => r && isStr(r.hash),
+    value: (v) => isPlaced(v) && isStr(v.hash) && isStr(v.from) && (v.to === null || isStr(v.to)) && isDec(v.value) && isBlockNo(v.nonce) && isDec(v.gasLimit) && typeof v.input === "string",
+    of: (v, r, b) => same(v.hash, r.hash) && isIn(v, b),
+    pinned: true,
+  },
+  // `status` is null where the chain's rules of that time recorded none.
+  getReceipt: {
+    capability: "receipts",
+    request: (r) => r && isStr(r.hash),
+    value: (v) => isPlaced(v) && isStr(v.transactionHash) && isStr(v.from) && [v.to, v.contractAddress].every((a) => a === null || isStr(a)) && ["success", "reverted", null].includes(v.status)
+      && isDec(v.gasUsed) && isDec(v.cumulativeGasUsed) && (v.effectiveGasPrice === null || isDec(v.effectiveGasPrice)) && Array.isArray(v.logs)
+      && v.logs.every((l) => l && isStr(l.address) && Array.isArray(l.topics) && l.topics.every(isStr) && typeof l.data === "string" && isBlockNo(l.logIndex)),
+    of: (v, r, b) => same(v.transactionHash, r.hash) && isIn(v, b) && v.logs.every((l, i) => isIn(l, b) && l.logIndex === v.logs[0].logIndex + i),
     pinned: true,
   },
   callAt: {
@@ -183,6 +215,8 @@ export function defineAdapter({ id, operations, clock = () => Date.now(), attemp
       if (op === "getLogs" && request.topics && !out.value.every((l) => hasTopics(l, request.topics))) return fail("malformed", "log_outside_request");
       const spec = OPERATIONS[op];
       if (spec.pinned && !(out.block && isBlockNo(out.block.number) && isStr(out.block.hash))) return fail("malformed", "result not pinned to a block");
+      // The record must be the one that was asked for, in the block the answer names.
+      if (spec.of && !spec.of(out.value, request, out.block)) return fail("malformed", "record_outside_request");
       if (out.finality && !FINALITY.includes(out.finality)) return fail("malformed", "finality");
       return {
         ok: true, value: out.value,

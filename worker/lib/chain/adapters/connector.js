@@ -18,7 +18,7 @@ const TOKEN = /^[A-Za-z0-9_:=.\-]{1,64}$/;
 export function createConnectorAdapter({ endpointId, session, clock = () => Date.now(), onObservation = () => {} }) {
   if (typeof session !== "function") throw new TypeError("session accessor required");
   const ops = {};
-  for (const op of ["identifyNetwork", "getHead", "getBlock", "callAt", "getBalanceAt", "getNonceAt", "getCodeAt", "getStorageAt", "getLogs"]) {
+  for (const op of ["identifyNetwork", "getHead", "getBlock", "getBlockTransactions", "getTransaction", "getReceipt", "callAt", "getBalanceAt", "getNonceAt", "getCodeAt", "getStorageAt", "getLogs"]) {
     ops[op] = async (request) => {
       const s = session();
       if (!s || s.state !== "serving") throw new ChainError("unavailable", s && s.state === "draining" ? "draining" : "no_session");

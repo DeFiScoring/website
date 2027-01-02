@@ -235,6 +235,7 @@ async function readAll(ad, chain) {
           block: { number: 5, hash: b5.hash, parentHash: b5.parentHash },
           account: { address: B, balanceAtBlock: "10", nonceAtBlock: 0, atBlock: 5 },
           logs: { fromBlock: 1, toBlock: 10, count: 4 },
+          transaction: { hash: chain.transactions(2)[0].hash, block: 2, index: 0, logs: 1 },
         },
       }));
 

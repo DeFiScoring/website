@@ -44,13 +44,15 @@ const DEFAULT_CAPS = Object.freeze({
  *   latencyMs      number or (op, rand) => number, virtual milliseconds
  *   capabilities   overrides of DEFAULT_CAPS (false removes a capability)
  *   earliestBlock  pruning: state below this is gone on this node
+ *   holes          { bodies | transactions | receipts | logs | state | calls: [[from, to], …] }: blocks this node
+ *                  cannot answer for, per kind of read (#1874)
  */
 export function createEndpoint(chain, opts = {}) {
   const id = opts.id || "sim-" + chain.seed;
   let cfg = {
     lag: 0, stalledAt: null, connected: true, wrongNetwork: false,
     divergeFrom: null, divergeDelta: "1", errorRate: 0, errorKind: "server_error",
-    latencyMs: 0, earliestBlock: null, ...opts,
+    latencyMs: 0, earliestBlock: null, holes: {}, ...opts,
   };
   let caps = { ...DEFAULT_CAPS, ...(opts.capabilities || {}) };
   const rand = prng("endpoint:" + id);
@@ -100,10 +102,12 @@ export function createEndpoint(chain, opts = {}) {
     timestamp: b.timestamp,
     logCount: b.logs.length,
   });
-  const stateAvailable = (n) => {
+  const inHole = (kind, a, b = a) => (cfg.holes?.[kind] ?? []).some(([from, to]) => a <= to && b >= from);
+  const stateAvailable = (n, kind = "state") => {
     if (n > viewHead()) return { ok: false, reason: "beyond_head" };
     const earliest = Math.max(chain.prunedBefore, cfg.earliestBlock ?? 0, caps.archive ? (caps.earliest_block ?? 0) : 0);
     if (!caps.archive && n < viewHead() - caps.recent_window) return { ok: false, reason: "no_archive" };
+    if (kind && inHole(kind, n)) return { ok: false, reason: "pruned" };
     if (n < earliest) return { ok: false, reason: "pruned" };
     return { ok: true };
   };
@@ -193,17 +197,39 @@ export function createEndpoint(chain, opts = {}) {
       if (chain.family !== "evm") return { unsupported: "contract_call", latencyMs };
       if (!caps.state_at_block) return { unsupported: "state_at_block", latencyMs };
       if (!chain.token || to.toLowerCase() !== chain.token.address.toLowerCase()) return { unsupported: "no_contract_at_address", latencyMs };
-      const av = stateAvailable(n); if (!av.ok) return { missing: av.reason, latencyMs };
+      const av = stateAvailable(n, "calls"); if (!av.ok) return { missing: av.reason, latencyMs };
       const v = chain.tokenCall(fn, args, n);
       if (v === undefined) return { unsupported: "unknown_function", latencyMs };
       return { value: fn === "decimals" ? v : viewValue(v, n), latencyMs };
+    },
+    /** The same list as part of a block answer, which is one request and not two. */
+    bodyOf(n) { return inHole("bodies", n) ? undefined : chain.transactions(n)?.map((t) => t.hash); },
+    /** A block's transactions. History that is pruned for state may still have them. */
+    body(n) {
+      const latencyMs = gate("body");
+      if (chain.family !== "evm") return { unsupported: "transactions", latencyMs };
+      if (n > viewHead()) return { missing: "beyond_head", latencyMs };
+      return inHole("bodies", n) ? { missing: "pruned", latencyMs } : { value: chain.transactions(n).map((t) => t.hash), latencyMs };
+    },
+    /** One transaction of this view with what its receipt needs; `kind` is "transactions" or "receipts". */
+    transaction(hash, kind) {
+      const latencyMs = gate(kind);
+      if (chain.family !== "evm" || caps[kind] === false) return { unsupported: kind, latencyMs };
+      for (let n = viewHead(); n >= 0; n--) {
+        const t = chain.transactions(n).find((x) => x.hash === hash);
+        if (!t) continue;
+        if (inHole(kind, n)) break;   // a node that deleted it knows it no more
+        return { value: { ...t, blockHash: viewHash(t.blockHash, n), logs: t.logs.map((l) => ({ ...l, amount: viewValue(l.amount, n) })) }, latencyMs };
+      }
+      return { missing: "not_found", latencyMs };
     },
     logs(from, to, filter = {}) {
       const latencyMs = gate("logs");
       if (chain.family !== "evm" || !caps.logs) return { unsupported: "logs", latencyMs };
       if (caps.max_log_range != null && to - from + 1 > caps.max_log_range) return { range: caps.max_log_range, latencyMs };
       if (to > viewHead()) return { missing: "beyond_head", latencyMs };
-      const av = stateAvailable(from); if (!av.ok && av.reason !== "no_archive") return { missing: av.reason, latencyMs };
+      if (inHole("logs", from, to)) return { missing: "pruned", latencyMs };
+      const av = stateAvailable(from, null); if (!av.ok && av.reason !== "no_archive") return { missing: av.reason, latencyMs };
       let out = chain.logs(from, to).map((l) => ({ ...l, blockHash: viewHash(l.blockHash, l.blockNumber),
         amount: viewValue(l.amount, l.blockNumber) }));
       if (filter.address) out = out.filter((l) => l.address.toLowerCase() === filter.address.toLowerCase());

@@ -44,7 +44,7 @@ export function classifyFailure(error) {
   if (code === "range_too_large") return "range_too_large";
   if (code === "wrong_network") return "wrong_network";
   if (code === "unavailable") {
-    if (["no_archive", "rpc_-32000"].includes(detail)) return "incomplete_history";
+    if (["no_archive", "rpc_-32000", "not_found", "no_body"].includes(detail) || detail.startsWith("coverage:")) return "incomplete_history";
     if (detail.startsWith("rpc_")) return "http_200_rpc_error";
     return "transport_unavailable";
   }

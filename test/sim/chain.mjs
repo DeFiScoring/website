@@ -288,6 +288,28 @@ export function createChain({
       for (let n = from; n <= to && n < blocks.length; n++) out.push(...blocks[n].logs.map((l) => ({ ...l })));
       return out;
     },
+    /**
+     * The transactions of canonical block n, in order (#1874): one per event,
+     * except `fund`, which is test setup and not a transaction. They are made
+     * from the sealed block, so they change no block hash.
+     */
+    transactions(n) {
+      const b = P.contracts ? blocks[n] : null;
+      if (!b) return null;
+      const paid = (who, upTo) => blocks.slice(0, n).flatMap((x) => x.events).concat(b.events.slice(0, upTo)).filter((e) => e.type === "pay" && e.from === who).length;
+      const logs = [...b.logs], out = [];
+      b.events.forEach((ev, i) => {
+        if (ev.type === "fund") return;
+        const isToken = ["mint", "burn", "transfer"].includes(ev.type), from = ev.from ?? ZERO, index = out.length;
+        out.push({
+          hash: hashOf({ transaction: index, block: b.hash }), blockNumber: n, blockHash: b.hash, transactionIndex: index,
+          from, to: isToken ? token.address : ev.type === "pay" ? ev.to : ev.type === "store" ? ev.at : null, contractAddress: ev.type === "deploy" ? ev.at : null,
+          value: ev.type === "pay" ? ev.amount : "0", nonce: paid(from, i), gasLimit: "90000", gasUsed: "21000", cumulativeGasUsed: String(21000 * (index + 1)),
+          input: isToken ? "0xa9059cbb" : "0x", logs: isToken ? [{ ...logs.shift() }] : [],
+        });
+      });
+      return out;
+    },
     /** Every canonical block hash, for determinism checks. */
     hashes() { return blocks.map((b) => b.hash); },
   };

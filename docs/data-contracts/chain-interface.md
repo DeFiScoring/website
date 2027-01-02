@@ -16,6 +16,9 @@ Code: `worker/lib/chain/interface.js` (operations, errors, envelope,
 | `getCodeAt` | `{ address, block \| blockHash }` | `{ code }` or `{ none: true }` | `state_at_block` |
 | `getStorageAt` | `{ address, slot, block \| blockHash }` | opaque string: one whole word | `state_at_block` |
 | `getLogs` | `{ fromBlock, toBlock, address?, topics? }` | `[{ blockNumber, blockHash, logIndex, transactionHash?, … }]` | `logs` |
+| `getBlockTransactions` | `{ block }` or `{ blockHash }` | transaction hashes, in order | `bodies` |
+| `getTransaction` | `{ hash }` | `{ hash, blockNumber, blockHash, transactionIndex, from, to, value, nonce, gasLimit, input, raw }` | `transactions` |
+| `getReceipt` | `{ hash }` | `{ transactionHash, blockNumber, blockHash, transactionIndex, from, to, contractAddress, status, gasUsed, cumulativeGasUsed, effectiveGasPrice, logs, raw }` | `receipts` |
 | `getFeeData` | `{}` | `{ gasPrice, maxPriorityFeePerGas }`, decimal strings; the second is null when the source does not have it | `latest_block` |
 | `indexTokenHoldings` | `{ address }` | `[{ token, amount }]` | `index_token_discovery` |
 | `indexTransfers` | `{ address }` | `[…]` | `index_transfer_history` |
@@ -70,3 +73,19 @@ The [managed-provider adapter](managed-adapter.md) has no contract read at a blo
 until a recorded answer (#199) shows that the provider respects the block.
 Ratings reach these adapters through the [chain reader](chain-reader.md), which
 is off by default.
+
+## Transactions and receipts (#1874)
+
+- **`raw` is the node's own record, unchanged.** The other fields are the typed form, and scoring reads only those.
+- **Unknown is not absent.** A node answers `null` for a transaction it does not know, and also for one it has
+  deleted. Both are `unavailable` (`not_found`). One that is not mined yet is `unavailable` (`pending`).
+- **The place is checked.** The block must be the canonical one, and its own list must name the transaction at
+  that index.
+- **Events are checked** against the receipt's own bloom filter and numbering. This finds missing, added and changed
+  events. It does not find a missing last event whose address and topics all occur in the events that are left.
+  Only a second source finds that.
+- **`status` is `null`** for a receipt from before the Byzantium fork. It recorded no result then.
+- **Not routable yet.** The registry table allows eight capability names, and `bodies`, `transactions` and `receipts`
+  are not among them. A router finds no eligible endpoint for these reads until a later migration adds the names.
+- Receipts of other networks can follow other rules. Each network needs its own check with real answers
+  (#1877, #1878).
