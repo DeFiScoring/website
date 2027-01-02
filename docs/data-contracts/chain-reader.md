@@ -87,9 +87,9 @@ An endpoint is asked only when all of these hold: it is routable in the
 registry, the active revision for `ENVIRONMENT × chain × capability × family`
 names it (the family is the revision's `workload`; without the variable
 `ENVIRONMENT` the reader is off), the record permits its kind of source, and the reader
-can speak to it. Today that is an `https_rpc` endpoint with a `bind:` locator.
-Managed providers have no adapter yet and connector endpoints have no session,
-so both are passed over.
+can speak to it. Today that is an `https_rpc` endpoint with a `bind:` locator, or
+a managed provider with a [managed adapter](managed-adapter.md), for interactive
+reads only. Connector endpoints have no session, so they are passed over.
 
 An endpoint counts as `self_hosted_node` when its provider's `owner_class` is
 `designated_owner` or its own `hosting` is `on_prem` or `private_vm`. The
@@ -153,6 +153,11 @@ hands it down as `ctx.reader` to every contract read of `lib/defi.js` and
 `lib/morpho.js`. The record permits the five tier-1 chains. The token
 prices stay on the present path. No other caller of these modules
 passes a reader, so wallet scores, alerts and sign-in are unchanged.
+
+**No node in `RPC_URL_<chainId>`.** When the reader fails there, the present path reads
+one by one from Etherscan, Morpho included, as with the flag absent. Live Uniswap
+positions are the exception: the explorer cannot count them, so they stay unread
+and `positionsAttempted` says that they were tried.
 
 `lib/defi.js` keeps two settings of a Compound market in the shared KV cache
 `DEFI_CACHE`: the collateral asset list (7 days) and the base price feed address
@@ -262,20 +267,27 @@ scan and log `no_approved_finality_rule`.
 - **Two cursors.** The present cursor (`approval-scan`) stays a block number, so
   switching off needs no repair. A second row (`approval-scan-final`) keeps the
   hash of that block, the last final block, and the approvals of about a day.
-- **Going back.** When the hash does not match, which it never does after the
-  present path has run, the scan starts again at the last final block. It skips
-  what the rules have already dealt with, by transaction, token and spender.
+- **Going back.** After the present path has run, the scan starts again at the last
+  final block. It skips what the rules have already dealt with, by transaction,
+  token and spender. It goes back at most ten recorded ranges and 7,200 blocks, so
+  that a long failure does not keep a wallet on the present path. It always covers
+  the blocks that were not final when they were read. When ten ranges are too few
+  for that, the present path keeps the wallet (`log_range_too_long`).
+- **Another hash at a final block** is logged as `final_block_replaced`, and the
+  present path runs.
 - **Fallback.** Any failure runs the present path in the same tick: nodes down, a
   final block over an hour old, or no `max_log_range` on record for an endpoint.
 - **A node that stands still** is not asked for a health factor. Its newest block
   must be at most five minutes old.
-- **When the switch goes to `on`**, an approval of the last minutes can be sent a
+- **When the switch goes to `on`**, for the first time or again, an approval of the last minutes can be sent a
   second time, once: nothing on record says that the present path sent it.
 - **Allowance.** Reader requests come out of `ALERT_LIVE_BUDGET`. In `on` the reader
   needs at least 300 (`READER_MIN_ALERT_BUDGET`); the default is 30, and with that
   the scan keeps the present path. The present path is paid for first, so a late
   failure leaves no loan unread.
 - **Shadow** compares after every alert was sent, with what is left of the allowance.
+  Loading the registry uses a few D1 calls of the tick. With a small
+  `ALERT_SCAN_D1_BUDGET`, which is not set by default, fewer rules get their turn.
 - **Log.** `chain_reader_alert_scan` names the source, block and fallbacks per
   chain. No line names a wallet, token or spender.
 

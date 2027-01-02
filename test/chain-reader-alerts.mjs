@@ -145,6 +145,70 @@ const isNode = (h) => h.host.endsWith(".node.test.invalid");
   check("a second row that is missing or unreadable skips no block: what is new below and above the cursor is sent, once", bad.length === 0, bad);
 }
 
+/* ---------- the switch goes off and on again ---------- */
+{
+  const s = await scene(), mode = (m) => { s.env.CHAIN_READER_MODE = m; };
+  await s.tick(); mode("off");
+  const off = [];
+  for (let i = 1; i <= 4; i++) { s.eth.advance(100); s.world.grant("ethereum", 150 + 100 * i, { to: i, tx: "1" + i }); s.eth.finalize(160 + 100 * i); off.push(await s.tick()); }
+  s.eth.advance(5); await s.tick(); mode("on");
+  s.eth.advance(60); s.world.grant("ethereum", 640, { to: 5, tx: "15" }); s.eth.finalize(650);
+  const n = await s.tick(), who = s.spenders().join(), again = await s.tick();
+  check("on, off, on: the alerts of the time in between are not sent again, and a new one is", off.join() === "1,1,1,1" && n === 1 && who === "5" && again === 0 && await s.cursor() === 650 && (await s.row()).final === 650, [off, n, who, again, s.world.ranges]);
+
+  const t = await scene({ mode: "off" });
+  await t.tick(); t.eth.advance(5); await t.tick(); t.env.CHAIN_READER_MODE = "on"; await t.tick();
+  let sent = 0;
+  for (let i = 1; i <= 10; i++) {
+    t.env.CHAIN_READER_MODE = i % 2 ? "off" : "on";
+    t.eth.advance(20); t.world.grant("ethereum", t.eth.head.number, { to: 10 + i, tx: "" + (20 + i) }); t.eth.finalize(t.eth.head.number - 10);
+    await t.tick(); sent += new Set(t.spenders()).size;
+  }
+  t.env.CHAIN_READER_MODE = "on"; t.eth.advance(20); t.eth.finalize(t.eth.head.number - 10); await t.tick(); sent += new Set(t.spenders()).size;
+  check("the switch changes at every tick: each approval is sent at least once", sent >= 10, sent);
+}
+
+/* ---------- a long failure ---------- */
+{
+  // 300 blocks without a node, and a node that gives at most 20 blocks at a time: more than ten requests.
+  const gap = async (range, blocks) => {
+    const s = await scene({ range });
+    await s.tick(); s.nodes({ down: true });
+    s.eth.advance(blocks / 2); s.world.grant("ethereum", 160, { to: 1, tx: "11" }); const first = await s.tick();
+    s.eth.advance(blocks / 2); s.world.grant("ethereum", s.eth.head.number - 5, { to: 2, tx: "12" }); s.eth.finalize(s.eth.head.number - 50);
+    const second = await s.tick();
+    s.nodes({ down: false });
+    return { s, during: first + second };
+  };
+  const { s, during } = await gap(20, 300), why = [];
+  let sent = 0;
+  for (let i = 0; i < 4; i++) { s.eth.advance(25); s.eth.finalize(s.eth.head.number - 20); sent += await s.tick(); why.push(s.reasons().join()); }
+  const widest = Math.max(...s.world.ranges.filter((r) => r[1] === "ethereum").map((r) => r[3] - r[2] + 1));
+  check("after a failure of more than ten ranges the reader takes the wallet back, and nothing is sent twice", during === 2 && sent === 0 && why.at(-1) === "" && (await s.row()).final === s.eth.finalizedNumber && (await s.row()).hash !== null && widest <= 20, [during, sent, why, await s.row()]);
+  s.eth.advance(5); s.world.grant("ethereum", s.eth.head.number, { to: 3, tx: "13" });
+  check("…and approvals wait for the final block again", await s.tick() === 0, s.spenders());
+
+  const far = await gap(20, 300);
+  far.s.eth.reorg(40, [], { length: 60 }); const at = far.s.eth.head.number - 40;
+  far.s.world.grant("ethereum", at, { to: 4, tx: "14" }); far.s.eth.finalize(far.s.eth.head.number - 10);
+  const caught = await far.s.tick();
+  check("…and an approval that only a replacing block holds is found, as far back as a block was not final", caught === 1 && far.s.spenders().join() === "4", [at, far.s.spenders(), far.s.reasons(), far.s.world.ranges]);
+
+  // Wide ranges reach further back than the record of what was sent.
+  const wide = await gap(5000, 8000);
+  wide.s.eth.advance(50); wide.s.eth.finalize(wide.s.eth.head.number - 20);
+  check("a failure longer than the record of sent approvals: an old one is not sent again", wide.during === 2 && await wide.s.tick() === 0 && wide.s.reasons().length === 0, [wide.during, wide.s.spenders(), wide.s.reasons()]);
+}
+{
+  const s = await scene();
+  await s.tick();
+  const row = await s.row();
+  await s.d.prepare(`UPDATE job_checkpoints SET cursor = ? WHERE job = '${APPROVAL_FINAL_JOB}'`).bind(JSON.stringify({ ...row, hash: "0x" + "ee".repeat(32) })).run();
+  s.world.grant("ethereum", 158); s.eth.finalize(165);
+  const n = await s.tick();
+  check("a final block with another hash than the one on record is named in the log, and the present path sends the alert", n === 1 && s.reasons().includes("ethereum:approvals:final_block_replaced"), [n, s.reasons()]);
+}
+
 /* ---------- failures ---------- */
 {
   const bad = [], reasons = {};
@@ -223,6 +287,20 @@ const isNode = (h) => h.host.endsWith(".node.test.invalid");
     if (sent !== 1 || s.result.live_read_refused || reads > READER_MIN_ALERT_BUDGET) bad.push([name, sent, s.result, reads]);
   }
   check(`requests for a wallet with loans on five chains: ${used.healthy} on, ${used.down} with the nodes down, ${used.late} when they answer nothing useful; never more than the allowance of ${READER_MIN_ALERT_BUDGET}, and nothing is left unread`, bad.length === 0, bad);
+  {
+    // Fourteen wallets on five chains need more than the allowance, so here the limit is reached.
+    const s = await scene({ chains: ALL, rules: [], more: { ALERT_LIVE_BUDGET: String(READER_MIN_ALERT_BUDGET) } }), counts = [], real = s.world.fetch;
+    for (let i = 0; i < 14; i++) for (const [k, kind, params] of [["a", "approval_change", {}], ["h", "health_factor", { threshold: 3, direction: "below" }]]) {
+      await s.d.prepare("INSERT INTO alert_rules (id, user_id, wallet_address, kind, params_json, channels_json, cooldown_secs, created_at, updated_at) VALUES (?, 'u1', ?, ?, ?, '[\"webhook\"]', 1, 0, 0)").bind(`r${String(i).padStart(2, "0")}${k}`, "0x" + (i + 16).toString(16).repeat(20), kind, JSON.stringify(params)).run();
+    }
+    s.world.fetch = async (u, init) => { // the simulated nodes only know the logs of one wallet
+      if (!init?.body || !/eth_getLogs/.test(init.body)) return real(u, init);
+      s.world.hits.push({ host: "x.node.test.invalid", method: "eth_getLogs" });
+      return Response.json({ jsonrpc: "2.0", id: JSON.parse(init.body).id, result: [] });
+    };
+    for (let i = 0; i < 3; i++) { await s.tick(); counts.push(s.world.hits.length); }
+    check(`with more wallets than the allowance pays for, the nodes are asked up to it and no further (${counts.join(", ")} requests)`, Math.max(...counts) > READER_MIN_ALERT_BUDGET - 60 && Math.max(...counts) <= READER_MIN_ALERT_BUDGET && s.result.live_read_refused, [counts, s.result]);
+  }
   const small = await scene({ chains: ALL, rules, more: { ALERT_LIVE_BUDGET: String(READER_MIN_ALERT_BUDGET - 1) } });
   await small.tick();
   check("with a smaller allowance the scan keeps the present path and says so", !small.world.hits.some(isNode) && small.lines.some((l) => l.reason === "live_budget_too_small"), small.lines);
