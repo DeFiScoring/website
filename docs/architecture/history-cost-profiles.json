@@ -1,0 +1,42 @@
+{
+  "schema": "history-cost-profiles/1",
+  "issue": 1884,
+  "revision": "2027-01-02.1",
+  "$comment": "Synthetic assumptions for the Chain History API cost harness. None is measured. Prices come only from load-prices.json; a source or business cost without a source link and a read date stays null and makes the result unknown. No bill, quote or planned price belongs here.",
+  "volumes_per_month": [1000000, 10000000, 100000000],
+  "sample": { "requests": 20000, "seed": 1884, "payers": 200, "hot_keys": 400, "max_attempts": 3, "burst_factor": 2 },
+  "request_types": {
+    "simple_lookup": { "share": 0.6, "cpu_ms": 3, "upstream_calls": 1, "index_rows": 2, "r2_reads": 0, "r2_writes": 0, "response_kb": 2, "batch_s": 0 },
+    "historical_state": { "share": 0.15, "cpu_ms": 5, "upstream_calls": 2, "index_rows": 2, "r2_reads": 0, "r2_writes": 0, "response_kb": 2, "batch_s": 0 },
+    "dense_log_page": { "share": 0.15, "cpu_ms": 20, "upstream_calls": 4, "index_rows": 20, "r2_reads": 2, "r2_writes": 0, "response_kb": 250, "batch_s": 0 },
+    "transfer_index_page": { "share": 0.099, "cpu_ms": 10, "upstream_calls": 0, "index_rows": 200, "r2_reads": 1, "r2_writes": 0, "response_kb": 50, "batch_s": 0 },
+    "bulk_job": { "share": 0.001, "cpu_ms": 200, "upstream_calls": 0, "index_rows": 1000, "r2_reads": 200, "r2_writes": 20, "response_kb": 50000, "batch_s": 60 }
+  },
+  "conditions": {
+    "cold_cache": { "repeat_share": 0, "top_payer_share": 0.05, "duplicate_rate": 0, "throttle_rate": 0, "standby_rate": 0 },
+    "warm_cache": { "repeat_share": 0.7, "top_payer_share": 0.05, "duplicate_rate": 0, "throttle_rate": 0, "standby_rate": 0 },
+    "one_large_payer": { "repeat_share": 0.7, "top_payer_share": 0.8, "duplicate_rate": 0, "throttle_rate": 0, "standby_rate": 0 },
+    "duplicate_deliveries": { "repeat_share": 0.7, "top_payer_share": 0.05, "duplicate_rate": 0.1, "throttle_rate": 0, "standby_rate": 0 },
+    "upstream_throttled": { "repeat_share": 0.7, "top_payer_share": 0.05, "duplicate_rate": 0, "throttle_rate": 0.3, "standby_rate": 0 },
+    "on_standby": { "repeat_share": 0.7, "top_payer_share": 0.05, "duplicate_rate": 0, "throttle_rate": 0, "standby_rate": 1 }
+  },
+  "storage_gb": { "raw_history_start": null, "raw_history_per_month": null, "index_start": null, "index_per_month": null },
+  "networks": ["ethereum", "optimism", "base", "arbitrum", "polygon"],
+  "source_costs": {
+    "managed": {
+      "usd_per_million_calls": null,
+      "usd_per_month": null,
+      "standby_usd_per_month": null
+    },
+    "owned": {
+      "hardware_usd_per_host": null,
+      "hosts_with_redundancy": null,
+      "hosting_and_network_usd_per_host_month": null,
+      "operator_usd_per_month": null,
+      "rebuild_usd_each": null,
+      "rebuilds_per_year": null
+    }
+  },
+  "business_costs": { "support_usd_per_month": null, "payment_usd_per_month": null },
+  "accepted_margin": null
+}
