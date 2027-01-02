@@ -24,3 +24,4 @@ No migration, binding or `wrangler.jsonc` change.
 - The request limits of an endpoint's registry row now also hold for the managed providers, not only for nodes. The endpoint's status names each limit, and the ones nobody set.
 - A daily ceiling is prepared: a spent one, or one that cannot be counted, sends the read to the next source. It cannot be set yet; the field and the shared counter need a migration.
 - A node limited to one request at a time could never be identified. It can now.
+- An endpoint that is revoked while one of its answers is awaited stays revoked, and the read under way is refused.
