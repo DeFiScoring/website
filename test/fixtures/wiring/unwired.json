@@ -1,6 +1,7 @@
 {
  "$comment": "Worker modules that nothing deployed imports (#1733): node scripts/wiring-report.mjs. Sorted by path, one entry per line. owner_issue is an issue number or \"unassigned\".",
  "modules": [
+  {"path":"worker/do/history-ledger-do.js","owner_issue":1882,"reason":"Proposed. The paid history routes and the binding do not exist yet (#1873, #1881)."},
   {"path":"worker/do/payer-ledger-do.js","owner_issue":"unassigned","reason":"Not imported when first listed, 2026-12-26. The first issue its header names is #858."},
   {"path":"worker/handlers/admin/compute-import.js","owner_issue":"unassigned","reason":"Not imported when first listed, 2026-12-26. The first issue its header names is #529."},
   {"path":"worker/handlers/admin/corrections.js","owner_issue":"unassigned","reason":"Not imported when first listed, 2026-12-26. The first issue its header names is #158."},
@@ -59,7 +60,10 @@
   {"path":"worker/lib/heldout-eval.js","owner_issue":"unassigned","reason":"Not imported when first listed, 2026-12-26. The first issue its header names is #866."},
   {"path":"worker/lib/heldout-study.js","owner_issue":"unassigned","reason":"Not imported when first listed, 2026-12-26. The first issue its header names is #866."},
   {"path":"worker/lib/history/commercial-policy.js","owner_issue":1872,"reason":"The paid history routes do not exist yet (#1873, #1881)."},
+  {"path":"worker/lib/history/credit-ledger.js","owner_issue":1882,"reason":"Proposed. The paid history routes and the binding do not exist yet (#1873, #1881)."},
+  {"path":"worker/lib/history/paid-read.js","owner_issue":1882,"reason":"Proposed. The paid history routes and the binding do not exist yet (#1873, #1881)."},
   {"path":"worker/lib/history/rights-gate.js","owner_issue":1872,"reason":"The paid history routes do not exist yet (#1873, #1881)."},
+  {"path":"worker/lib/history/tariff.js","owner_issue":1882,"reason":"Proposed. The paid history routes and the binding do not exist yet (#1873, #1881)."},
   {"path":"worker/lib/ingest-market-sink.js","owner_issue":"unassigned","reason":"Not imported when first listed, 2026-12-26. The first issue its header names is #162."},
   {"path":"worker/lib/ingest-subjects.js","owner_issue":162,"reason":"The file says: nothing calls it until a source is registered (INGEST_ENABLED is off)."},
   {"path":"worker/lib/lending/aave-liquidation.js","owner_issue":"unassigned","reason":"Not imported when first listed, 2026-12-26. The first issue its header names is #790."},

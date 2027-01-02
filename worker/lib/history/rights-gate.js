@@ -7,7 +7,7 @@
 //
 //   policy()           the current record (never a copy the caller kept)
 //   cache              { get(key), put(key, { value, artifact }) } or null
-//   charge(receipt)    books one successful answer; #1882 owns what it does
+//   charge(receipt, value)  books one successful answer (paid-read.js, #1882)
 //
 // candidates: [{ id, parts, read(), artifact? }] in order of preference. `parts`
 // names every source of the answer, enrichment included. `artifact` is set when
@@ -27,7 +27,7 @@ export function createRightsGate({ policy, charge, cache = null, now = () => Dat
 
   async function deliver(value, decision, from, allowed) {
     const receipt = { from, grants: decision.grants };
-    try { await charge(receipt); } catch { return refusal('charge_failed'); }
+    try { await charge(receipt, value); } catch { return refusal('charge_failed'); }
     // Charging waits too. A grant that ended meanwhile is reported, so that the charge can be reversed.
     const still = allowed();
     return still.permitted ? { ok: true, value, charged: true, ...receipt } : { ...refusal(still.reason), charged: true, reverse_charge: receipt };
