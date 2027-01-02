@@ -50,6 +50,12 @@ block hash. If a source leaves out the last logs of the last receipt, only the
 receipts root shows it. That check belongs to the source adapter of
 [#1874](https://github.com/DeFiScoring/website/issues/1874), before this store.
 
+**Condition for whoever connects a source.** The root has to be checked before the
+receipts take the shape of the contract. That shape drops the old `root` field, so
+a block from before Byzantium cannot be checked later. A network whose rules for
+the root are not known has no such proof and must not be stored as if it had one.
+Polygon is one: its state-sync receipt is outside the root.
+
 ## Watermarks
 
 | Height | Means |
