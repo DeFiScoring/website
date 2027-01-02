@@ -394,6 +394,36 @@ try {
     check("every operation checks the network first: on a wrong one only the two identity calls are sent", open.length === 0, open);
   }
 
+  // ------------------------------------------------------------- a revoked endpoint stays revoked (#212)
+  {
+    // Hold one answer, revoke while it is under way, then let it through or fail it.
+    const late = async (held, run, { fail = false, before = null } = {}) => {
+      const { srv } = await shimFor({ id: "late" }), inner = loopback(srv.url);
+      let open, seen, hold = false, sent = 0;
+      const gate = new Promise((r) => { open = r; }), reached = new Promise((r) => { seen = r; });
+      const { adapter, control } = make(srv, { readClass: "interactive", transport: { async send(b) {
+        sent++;
+        if (hold && [].concat(b).some((q) => q.method === held)) { hold = false; seen(); await gate; if (fail) throw new TransportError("timeout", "timeout"); }
+        return inner.send(b);
+      } } });
+      if (before) await before(adapter, control);
+      hold = true;
+      const going = run(adapter, control).then((r) => r, (e) => ({ ok: false, error: { code: e.code, detail: e.detail } }));
+      await reached; control.revoke(); open();
+      const r = await going, n = sent, next = await adapter.getHead({ tag: "latest" }), again = await control.verify().catch((e) => e);
+      return { r, next, again, state: control.state, more: sent - n };
+    };
+    const bal = (a) => a.getBalanceAt({ address: A, block: 5 }), first = (a) => a.getHead({ tag: "latest" });
+    for (const [name, held, run, opts] of [
+      ["the identity check", "eth_chainId", bal], ["the identity check, which then fails", "eth_chainId", bal, { fail: true }], ["the read itself", "eth_getBalance", bal, { before: first }],
+      ["the last block check", "eth_getBlockByNumber", bal, { before: first }], ["a read that then fails", "eth_getBalance", bal, { before: first, fail: true }],
+      ["a capability check", "eth_getLogs", (_a, c) => c.probeCapabilities({ required: ["logs"] })], ["a repeated identity check", "eth_chainId", (_a, c) => c.verify(), { before: first }],
+    ]) {
+      const o = await late(held, run, opts);
+      check(`a revoked endpoint stays revoked: revoked during ${name}`, o.r.ok === false && o.r.error.detail === "revoked" && !("value" in o.r) && o.state === "revoked" && o.next.error?.detail === "revoked" && o.again.detail === "revoked" && o.more === 0, o);
+    }
+  }
+
   // ------------------------------------------------------------- amounts and capability answers that cannot be read (#1885)
   {
     const h = (c) => "0x" + c.repeat(64), x = (n) => "0x" + n.toString(16), who = "0x" + "11".repeat(20);
