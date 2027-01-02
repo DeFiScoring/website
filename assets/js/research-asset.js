@@ -133,7 +133,8 @@
         ? S.badge("insufficient", { text: "Unranked" }) + '<span class="rs-reason">' + esc(REASON[snap.rank_reason] || snap.rank_reason || "") + "</span>"
         : "#" + esc(snap.rank) + (snap.rank_status === "tied" ? " (tied)" : "") + '<span class="rs-sub">in cohort, as of ' + when(snap.rank_as_of || snap.as_of) + "</span>");
       item(other ? esc(other.label) : "Circulating cap (USD)", (other ? '<span class="rs-sub" data-indicative>' + esc(other.note) + "</span>" : "") + (snap.cap_usd == null ? S.badge("unavailable", { text: "No value" })
-        : "$" + esc(groupDigits(snap.cap_usd)) + '<span class="rs-sub">as of ' + when(snap.cap_as_of) + "</span>" + (snap.cap_status === "stale" ? S.badge("stale") : "")));
+        : "$" + esc(groupDigits(snap.cap_usd)) + '<span class="rs-sub">as of ' + when(snap.cap_as_of) + "</span>" + (snap.cap_status === "stale" ? S.badge("stale") : "") +
+          (snap.cap_stale ? '<span class="rs-reason" data-stale-block>The supply was last read from the chain at ' + esc(String(snap.cap_stale.block_time).slice(0, 16).replace("T", " ")) + " UTC" + (snap.cap_stale.block ? ", block " + esc(snap.cap_stale.block) : "") + ".</span>" : "")));
     }
     item("Classes", esc(SRC.classes(a.classes) || "Not recorded"));
     if (a.deployments && a.deployments.length) {

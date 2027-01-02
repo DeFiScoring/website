@@ -36,6 +36,7 @@ import { classify, CLASSES } from '../../lib/classification.js';
 import { _internals as R } from '../../lib/registry.js';
 import { POLICY_URL as CORRECTIONS_POLICY_URL } from '../../lib/corrections.js';
 import { resolveRegister } from './evidence.js';
+import { freshness } from '../../lib/freshness.js';
 
 // #164: how wrapped, bridged and receipt tokens are kept from counting twice.
 const COUNTING_RULES_URL = '/methodology/#counting-once';
@@ -307,7 +308,7 @@ async function citedObservations(db, rows) {
     for (let i = 0; i < ids.length; i += IN_CHUNK) {
       const part = ids.slice(i, i + IN_CHUNK);
       const { results } = await db.prepare(
-        `SELECT obs_id, source_id, observed_at FROM ${table} WHERE obs_id IN (${part.map(() => '?').join(', ')})`,
+        `SELECT obs_id, source_id, observed_at${kind === 'supply' ? ', attribution, chain_ref, block_ref' : ''} FROM ${table} WHERE obs_id IN (${part.map(() => '?').join(', ')})`,
       ).bind(...part).all();
       for (const o of results) out[kind].set(o.obs_id, o);
     }
@@ -388,6 +389,24 @@ function ownParts(ctx, inputs, cohort) {
   return out;
 }
 
+/**
+ * How old the chain data behind a value is now (#215, #209): the oldest supply
+ * read from a chain that the value was made from, held against the #146 budget.
+ * `stale` says every node is behind or the reads stopped; the value stays as
+ * published. Null when no supply came from a chain, and on a read of a past
+ * date or snapshot, which is a fixed record.
+ */
+function supplyFreshness(ctx, inputs, cited) {
+  const q = ctx.url.searchParams, past = (k) => { const t = parseAsOf(q.get(k), ctx.now); return t.explicit && !t.clamped; };
+  if (q.get('snapshot') || past('as_of') || past('known_at')) return null;
+  const ids = [inputs.supply_obs_id, ...(Array.isArray(inputs.netted) ? inputs.netted.map((e) => e?.supply_obs_id) : [])];
+  const o = ids.map((id) => cited.supply.get(id)).filter((x) => x?.attribution === 'chain_derived').sort((a, b) => a.observed_at - b.observed_at)[0];
+  if (!o) return null;
+  const f = freshness('supply_observation', o.observed_at, ctx.now);
+  return { status: f.status === null ? 'current' : 'stale', block_time: f.as_of, block: o.block_ref, chain: o.chain_ref, stale_after_seconds: f.stale_after_ms / 1000, budget: f.budget };
+}
+const freshnessField = (v) => (v ? { supply_freshness: v } : {});
+
 function rowOut(r, { ctx, tieValues, prevRanks, cohort, cited, display }) {
   const inputs = JSON.parse(r.inputs || 'null') || {};
   const src = (kind) => {
@@ -409,6 +428,7 @@ function rowOut(r, { ctx, tieValues, prevRanks, cohort, cited, display }) {
       price_obs_id: inputs.price_obs_id ?? null, supply_obs_id: inputs.supply_obs_id ?? null, fx_obs_id: inputs.fx_obs_id ?? null,
       ...src('price'), ...src('supply'), ...src('fx'),
     },
+    ...freshnessField(supplyFreshness(ctx, inputs, cited)),
   };
 }
 
@@ -717,6 +737,7 @@ async function capitalization(ctx, raw) {
       : div && div.alternatives > 1 && div.entries.some((e) => e.definition !== supply?.definition) ? 'divergent-definitions'
         : inputs.source_verdict === 'single-source' ? 'single-source' : 'computed';
   const fdv = await fdvFor(ctx, p.id, atMs, st.explicitAsOf ? ms(r.published_at) : null);
+  const aged = supplyFreshness(ctx, inputs, cited);
   const data = {
     subject: { subject_type: r.subject_type, subject_id: r.subject_id },
     canonical_path: safePath(r.subject_id),
@@ -732,6 +753,7 @@ async function capitalization(ctx, raw) {
       price_age_s: price ? Math.floor((atMs - price.observed_at) / 1000) : null,
       supply_age_s: supply ? Math.floor((atMs - supply.observed_at) / 1000) : null,
     },
+    ...freshnessField(aged),
     source_verdict: inputs.source_verdict ?? null, source_policy_version: r.source_policy_version,
     divergent_definitions: div,
     representations_netted: nettedLegs(ctx, inputs, cited),
@@ -749,7 +771,7 @@ async function capitalization(ctx, raw) {
       ...(price ? {} : { price: 'not-recorded' }), ...(supply ? {} : { supply: 'not-recorded' }), ...(fx ? {} : { fx: 'not-applicable' }) },
   };
   const body = envelope({
-    data, status: 'populated', asOf: atMs, knownAt: ms(r.published_at), now: st.now,
+    data, status: aged?.status === 'stale' && cap.value != null ? 'stale' : 'populated', asOf: atMs, knownAt: ms(r.published_at), now: st.now,
     self: ctx.self, methodologyUrl: METHODOLOGY_URL,
   });
   return respond(body, { explicitAsOf: st.explicitAsOf, request: ctx.request });

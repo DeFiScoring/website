@@ -184,6 +184,7 @@ async function subject(ctx, id, labels) {
     rank: c?.rank ?? null, rank_status: c ? c.rank_status : 'unavailable', rank_reason: c ? c.reason ?? null : 'not-in-a-published-snapshot',
     // An NFT collection has an indicative value, which is never called a capitalization (#172).
     cap_usd: value?.value ?? null, cap_reason: value ? value.reason ?? null : c ? 'not-a-capitalization' : 'not-in-a-published-snapshot',
+    ...(value?.value != null && c.supply_freshness?.status === 'stale' ? { cap_status: 'stale', supply_freshness: c.supply_freshness } : {}),
     cap_as_of: value?.value == null ? null : [c.price?.observed_at, c.supply?.observed_at].filter(Boolean).sort()[0] ?? c.effective_at,
     rating: s ? { ...s.rating, snapshot_id: s.snapshot_id, model_version: s.model_version, ...(s.model_withdrawn ? { model_withdrawn: true } : {}) }
       : { ...NOT_PUBLISHED, confidence: null, coverage: null },

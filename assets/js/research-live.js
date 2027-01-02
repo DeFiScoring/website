@@ -128,16 +128,24 @@
       var at = [r.inputs && r.inputs.price_observed_at, r.inputs && r.inputs.supply_observed_at].filter(Boolean).sort();
       return at[0] || null; // the older of the two: the value is no fresher than that
     }
+    // A value made from a chain reading that is past its budget is shown as stale, with the block it was read at.
+    function capState(value, d) {
+      if (value == null) return { cap_status: "unavailable" };
+      var f = d.supply_freshness;
+      if (!f || f.status !== "stale") return { cap_status: "observed" };
+      var block = /^\d+/.exec(f.block || "");
+      return { cap_status: "stale", cap_stale: { block_time: f.block_time, block: block ? block[0] : null } };
+    }
     function row(r, names, snapAt) {
       var id = r.subject.subject_id, n = selfNamed(r) ? named(r) : names[id] || { name: shortId(id), symbol: "", classes: [] };
       var cap = valueOf(r) || {};
-      return {
+      return Object.assign({
         asset_id: id, name: n.name, symbol: n.symbol, classes: n.classes, chains: r.chains || n.chains || null, rank: r.rank,
         rank_status: r.rank == null ? r.rank_status : r.tie ? "tied" : "ranked",
         rank_reason: r.rank == null ? words(r.reason || cap.reason) || "No reason recorded" : null,
-        cap_usd: plain(cap.value), cap_status: cap.value == null ? "unavailable" : "observed", cap_as_of: cap.value == null ? null : inputDate(r) || snapAt,
+        cap_usd: plain(cap.value), cap_as_of: cap.value == null ? null : inputDate(r) || snapAt,
         rating: { status: "not_listed", value: null, band: null, withheld_reason: null, as_of: null, model_version: null, snapshot_id: null, confidence: null, coverage: null },
-      };
+      }, capState(cap.value, r));
     }
 
     async function rankings(q) {
@@ -327,8 +335,8 @@
       var d = cap.data, measure = measureOf(d), m = valueOf(d);
       if (!m) return none("No capitalization is recorded");
       var at = [d.price && d.price.observed_at, d.supply && d.supply.observed_at].filter(Boolean).sort()[0] || d.effective_at;
-      return { rank: d.rank, rank_status: d.rank == null ? d.rank_status : "ranked", rank_reason: d.rank == null ? words(d.reason || m.reason) : null, rank_as_of: d.effective_at,
-        cap_usd: plain(m.value), cap_status: m.value == null ? "unavailable" : "observed", cap_as_of: m.value == null ? null : at, measure: measure };
+      return Object.assign({ rank: d.rank, rank_status: d.rank == null ? d.rank_status : "ranked", rank_reason: d.rank == null ? words(d.reason || m.reason) : null, rank_as_of: d.effective_at,
+        cap_usd: plain(m.value), cap_as_of: m.value == null ? null : at, measure: measure }, capState(m.value, d));
     }
 
     // A real-world asset is ranked in the cohort of its tokenization type, not

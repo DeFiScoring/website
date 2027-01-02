@@ -45,6 +45,10 @@ import { createHealthRecorder, probeEndpoint, adminHealthView, freshness as heal
 import { createPolicyRouter } from "../worker/lib/chain/routing-policy.js";
 import { addCredential, verifyCredential, activateCredential, revokeCredential, withCredential, CredentialError } from "../worker/lib/chain/credentials.js";
 import { D1 } from "./d1.mjs";
+import { buildV1World, T as WORLD_T } from "./lib/v1-world.mjs";
+import { publishChainSupply } from "./lib/chain-supply-world.mjs";
+import { handleV1 } from "../worker/handlers/v1/index.js";
+import vm from "node:vm";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, "..");
@@ -414,8 +418,40 @@ const OUTCOMES = [
       const st = evaluate(blockMs(cleared.as_of.number));
       o.check("freshness (#146) clears the stale marker once caught up", st.status === null && st.freshness === "fresh", st);
     }
-    o.notApplicable("stale marker in the public API response", "chain-derived public responses do not exist yet (#209, #110/#111)");
-    o.notApplicable("stale marker in the rendered page at desktop width and 390px", "no page renders chain-derived data yet (#209, #110/#111)");
+
+    // The same lag in the public answer: what the follower held is stored as the
+    // asset's supply, published in a ranking, and read back through /api/v1. The
+    // fixture chain's clock is moved by a fixed amount onto the registry's dates,
+    // and its few base units are read with 2 decimals, so that the value is not 0.
+    const w = await buildV1World(), shift = WORLD_T + 10 * 86_400_000 - blockMs(head);
+    const publish = (view) => publishChainSupply(w.db, { id: w.ranked, supply: view.supply, decimals: 2, chain: "eip155:1",
+      block: { number: view.as_of.number, hash: view.as_of.hash, time: shift + (ctx.mutation === "M4" ? nowMs() : blockMs(view.as_of.number)) } });  // M4: observation time
+    const answer = async (path, at) => (await handleV1(new Request("https://defiscoring.test" + path), { HEALTH_DB: w.db }, { now: () => at })).json();
+    const url = `/api/v1/assets/${w.ranked}/capitalization`, rowOf = (r) => r.data.find((x) => x.subject.subject_id === w.ranked);
+    const supplyOf = (r) => r.data.divergent_definitions?.entries.find((e) => e.attribution === "chain_derived")?.amount_base;
+    // The page's own data source, run as the browser runs it.
+    const page = async (at) => {
+      const fetch = async (u) => handleV1(new Request(new URL(String(u), "https://defiscoring.test")), { HEALTH_DB: w.db }, { now: () => at });
+      const sb = { window: { DEFI_RESEARCH_LIVE: true, fetch }, fetch, document: {}, URLSearchParams, URL, setTimeout, clearTimeout, AbortController, Headers };
+      sb.globalThis = sb.window;
+      vm.createContext(sb);
+      for (const file of ["api-client.js", "research-live.js", "research-source.js"]) vm.runInContext(fs.readFileSync(path.join(root, "assets/js", file), "utf8"), sb);
+      return (await sb.window.DefiResearchSource.asset(w.ranked)).snapshot;
+    };
+    await publish(lagged);
+    const fresh = await answer(url, shift + blockMs(head) + 3_600_001), at = shift + blockMs(head) + 72 * 3_600_000, late = await answer(url, at), list = await answer("/api/v1/rankings/fungible", at);
+    const mark = late.data.supply_freshness;
+    o.check("public API (#209): while every source lags, the asset's answer says stale with the block and its time", late.status === "stale" && mark?.status === "stale" && mark.block.startsWith(`${head}/`) && mark.block_time === new Date(shift + blockMs(head)).toISOString(), { status: late.status, mark });
+    o.check("public API: the ranking row says the same", JSON.stringify(rowOf(list)?.supply_freshness) === JSON.stringify(mark), rowOf(list));
+    const { value } = late.data.circulating_market_cap;
+    o.check("public API: the value and the supply behind it are the ones published, not zeroed, dropped or made up",
+      value !== null && Number(value) > 0 && value === fresh.data.circulating_market_cap.value && supplyOf(late) === lagged.supply && supplyOf(fresh) === lagged.supply, { value, was: fresh.data.circulating_market_cap, supply: supplyOf(late) });
+    const shown = await page(at);
+    o.check("page data: the asset page is given the stale state, the block and its time, and keeps the value", shown.cap_status === "stale" && shown.cap_stale?.block === String(head) && shown.cap_stale.block_time === mark?.block_time && Number(shown.cap_usd) === Number(value), shown);
+    await publish(cleared);
+    const now2 = shift + blockMs(head + 60) + 2 * 3_600_000, caught = await answer(url, now2), again = await page(now2);
+    o.check("public API and page data: once the sources catch up, the marker is gone", caught.status === "populated" && caught.data.supply_freshness?.status === "current" && again.cap_status === "observed" && !again.cap_stale, { f: caught.data.supply_freshness, again: again.cap_status });
+    o.notes.push("the rendered page, at 1280 px and 390 px, is checked by test/research-live-a11y.cjs in the browser job, not here");
   }],
 
   ["5", "Reorganization replayed exactly once; published snapshot unchanged", async (ctx, o) => {
