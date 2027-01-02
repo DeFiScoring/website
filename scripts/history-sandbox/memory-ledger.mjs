@@ -28,7 +28,8 @@ export function createMemoryLedger({ payer, tariff, now }) {
       return { ok: true, available: a.available };
     },
     setCap({ project = null, credits }) { if (!whole(credits)) return no("invalid_cap"); caps.set(project === null ? ORG : `project:${project}`, credits); return { ok: true }; },
-    reserve({ key, fingerprint, project, method, tariff_version }) {
+    reserve({ key, environment, fingerprint, project, method, tariff_version }) {
+      if (environment !== "sandbox") return no("wrong_mode");
       const t = now(); expire(t);
       const old = holds.get(key);
       if (old) {

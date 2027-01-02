@@ -88,10 +88,12 @@ function showPeople() {
   }));
 }
 function showReceipt(r) {
-  const q = r.receipt, charged = r.usage === null ? "not settled yet" : q && q.state !== "released" ? `${credits(q.credits)}, ${CHARGE[q.state]}` : "nothing";
+  const q = r.receipt, charged = r.usage === null ? "not confirmed" : r.code && r.usage?.charged ? "paid before under this Idempotency-Key, nothing more now" : q && q.state !== "released" ? `${credits(q.credits)}, ${CHARGE[q.state]}` : "nothing";
   facts("receipt", [["Request ID", r.request_id], ["Charge", charged], ...(q && q.state !== "released" ? [["Project", project(q.project)], ["Read", READ[q.method]], ["Price version", `${q.tariff_version} (sample)`]] : [])]);
   $("reverse").hidden = q?.state !== "captured" || q.credits === 0;
 }
+// The three forms of `usage` in a refusal, from the contract.
+const paid = (u) => (u === null ? `Nobody could confirm whether this Idempotency-Key was charged before. ${ADVICE.repeat_same_key}` : u?.charged ? "You paid for this Idempotency-Key before. This costs nothing more." : "You pay nothing.");
 async function send() {
   const e = example(), id = $("use-key").value, k = raw.get(id), trouble = $("trouble").value;
   s.flags.conflict = trouble === "conflict"; s.flags.ends_while_reading = trouble === "ends_while_reading";
@@ -100,7 +102,7 @@ async function send() {
   const r = await s.send({ ...e, key: k?.key, project: k?.project, key_id: id, chain: $("network").value, idempotency });
   $("send").disabled = false; $("send").focus();
   last = { ...r, idempotency };
-  $("result").textContent = r.code ? `Refused (HTTP ${r.status}, ${r.code}). ${ERRORS[r.code].meaning} ${r.body?.error?.data?.missing?.length || r.body?.error?.missing?.length ? "The answer names the missing blocks. " : ""}${r.usage?.charged === false ? "You pay nothing." : ""}` : `Answered (HTTP ${r.status}).${(r.body.data === null || r.body.result === null) ? " It does not exist. The whole history was searched." : ""}`;
+  $("result").textContent = r.code ? `Refused (HTTP ${r.status}, ${r.code}). ${ERRORS[r.code].meaning} ${r.body?.error?.data?.missing?.length || r.body?.error?.missing?.length ? "The answer names the missing blocks. " : ""}${paid(r.usage)}` : `Answered (HTTP ${r.status}).${(r.body.data === null || r.body.result === null) ? " It does not exist. The whole history was searched." : ""}`;
   $("answer").textContent = JSON.stringify(r.body, null, 2);
   $("request-id").value = r.request_id;
   showReceipt(r); showSpend(); showKeys();

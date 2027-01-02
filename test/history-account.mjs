@@ -134,12 +134,13 @@ console.log("the sandbox ledger behaves like the real one");
   let seed = 1883; const rnd = (n) => { seed = (Math.imul(seed, 1103515245) + 12345) >>> 0; return Math.floor((seed / 2 ** 32) * n); };
   const strip = (r) => JSON.parse(JSON.stringify(r)); let steps = 0, differ = null; const seen = new Set();
   for (let run = 0; run < 60 && !differ; run++) {
-    const doc = tariff({ cache_hits: run % 2 ? "free" : "same_price", repeats: [null, { free: 2, within_s: 100 }, { free: 1, within_s: 5000 }][run % 3] });
+    const doc = tariff({ cache_hits: run % 2 ? "free" : "same_price", repeats: [null, { free: 2, within_s: 5 }, { free: 1, within_s: 50_000 }][run % 3] });
     const { L, clock } = newLedger({ credits: 0, caps: {}, doc, at: Date.parse("2027-03-31T23:50:00Z") }), M = createMemoryLedger({ payer: "org_1", tariff: doc, now: () => clock.at });
+    let recent = "k0";   // half of the steps stay with one key, so that long stories happen
     for (let i = 0; i < 120 && !differ; i++) {
-      const key = "k" + rnd(12), project = ["p1", "p2"][rnd(8) ? 0 : 1], method = rnd(2) ? "eth_getLogs" : rnd(12) ? "eth_getBalance" : "nope", attempt = 1 + (rnd(5) === 0), pay = rnd(4);
+      const key = (recent = rnd(2) ? recent : "k" + rnd(12)), project = ["p1", "p2"][rnd(8) ? 0 : 1], method = rnd(2) ? "eth_getLogs" : rnd(12) ? "eth_getBalance" : "nope", attempt = 1 + (rnd(5) === 0), pay = rnd(4);
       const [op, arg] = [["fund", buy(pay, 10 + pay)], ["setCap", { project: [null, "p1", "p2"][rnd(3)], credits: rnd(60) }], ["release", { key, attempt, reason: "r" }], ["reverse", { key, reason: "why" }], ["status", key], ["spending"], ["movements", { period: ["2027-03", "2027-04", "x"][rnd(3)], after: rnd(4), limit: 1 + rnd(40) }],
-        ...Array(8).fill(["reserve", ask(key, { project, method, tariff_version: rnd(20) ? 1 : 2, fingerprint: sha(rnd(15) ? 1 : 2) })]), ...Array(6).fill(["capture", { key, attempt, result: sha(rnd(12) ? 1 : 2), from_cache: rnd(3) === 0 }])][rnd(21)];
+        ...Array(8).fill(["reserve", ask(key, { project, method, tariff_version: rnd(20) ? 1 : 2, environment: rnd(30) ? "sandbox" : "production", fingerprint: sha(rnd(15) ? 1 : 2) })]), ...Array(6).fill(["capture", { key, attempt, result: sha(rnd(12) ? 1 : 2), from_cache: rnd(3) === 0 }])][rnd(21)];
       clock.at += rnd(6) ? rnd(3000) : rnd(200_000);
       const x = strip(L[op](arg)), y = strip(M[op](arg)); steps++; seen.add(`${op}:${x.code ?? (x.replay ? "replay" : "ok")}`);
       const order = (v) => (v && typeof v === "object" && !Array.isArray(v) ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, order(v[k])])) : Array.isArray(v) ? v.map(order) : v);
@@ -148,7 +149,7 @@ console.log("the sandbox ledger behaves like the real one");
     if (!L.audit({ full: true }).ok) differ = "audit";
   }
   check(`the same answer at each of ${steps} random steps`, steps === 7200 && !differ, differ);
-  const must = ["reserve:ok", "reserve:replay", "reserve:idempotency_conflict", "reserve:in_progress", "reserve:repeat_not_set", "reserve:repeats_used", "reserve:repeat_too_late", "reserve:not_priced", "reserve:quote_changed", "reserve:cap_not_set", "reserve:over_organization_cap", "reserve:over_project_cap", "reserve:insufficient_credits", "capture:ok", "capture:replay", "capture:hold_closed", "capture:result_conflict", "capture:hold_unknown", "release:ok", "release:hold_closed", "release:replay", "reverse:ok", "reverse:replay", "reverse:not_charged", "movements:ok", "movements:invalid_period", "spending:ok"];
+  const must = ["reserve:ok", "reserve:replay", "reserve:idempotency_conflict", "reserve:in_progress", "reserve:repeat_not_set", "reserve:repeats_used", "reserve:repeat_too_late", "reserve:not_priced", "reserve:wrong_mode", "reserve:quote_changed", "reserve:cap_not_set", "reserve:over_organization_cap", "reserve:over_project_cap", "reserve:insufficient_credits", "capture:ok", "capture:replay", "capture:hold_closed", "capture:result_conflict", "capture:hold_unknown", "release:ok", "release:hold_closed", "release:replay", "reverse:ok", "reverse:replay", "reverse:not_charged", "movements:ok", "movements:invalid_period", "spending:ok"];
   check("the steps reached every outcome", must.every((m) => seen.has(m)), must.filter((m) => !seen.has(m)));
 }
 
@@ -157,12 +158,12 @@ console.log("one visitor, through the real gateway");
   const s = createSession(), ex = (id, chain = "1") => ({ ...s.examples(chain).find((e) => e.id === id), chain });
   const make = async (over = {}) => s.account.confirmKey("mem_dev", s.account.draftKey("mem_dev", { label: "first", project: "prj_app", chains: CHAINS.map((c) => c.id), methods: Object.keys(SAMPLE_TARIFF.methods), expires_at: s.now() + 30 * DAY, ...over }).draft);
   const k = await make(), go = (id, over = {}) => s.send({ ...ex(id, over.chain), key: k.key_once, project: "prj_app", key_id: k.key.id, ...over });
-  check("without a key: refused, free, no charge", await s.send(ex("receipt")).then((r) => r.status === 401 && r.code === "unauthenticated" && r.receipt === null && r.usage.charged === false));
+  check("without a key: refused, free, no charge; with an own Idempotency-Key nobody can confirm that", await s.send(ex("receipt")).then((r) => r.status === 401 && r.code === "unauthenticated" && r.receipt === null && r.usage.charged === false) && (await s.send({ ...ex("receipt"), idempotency: "x" })).usage === null);
   const first = await go("receipt");
   check("first request: an answer and its receipt at the shown price", first.status === 200 && first.receipt.state === "captured" && first.receipt.credits === s.preview("eth_getTransactionReceipt", 1).credits && first.body.data.status === "1");
   for (const e of s.examples("1")) { const r = await go(e.id, { idempotency: "each-" + e.id }); check(`“${e.title}”: ${r.code ?? "answered"}, charged as shown`, r.code ? r.usage.charged === false && (r.receipt?.credits ?? 0) === 0 : r.receipt.credits === s.preview(e.method, 1).credits, r); }
   const again = await go("transfers", { idempotency: "each-transfers" }), other = await go("logs", { idempotency: "each-transfers" });
-  check("a repeat with the same key costs nothing more, and another request under it conflicts", again.status === 200 && s.ledger.movements({ period: "2027-01", limit: 500 }).entries.filter((e) => e.kind === "capture" && e.ref.endsWith("each-transfers")).length === 1 && other.code === "idempotency_conflict");
+  check("a repeat with the same key costs nothing more, and another request under it conflicts", again.status === 200 && s.ledger.movements({ period: "2027-01", limit: 500 }).entries.filter((e) => e.kind === "capture" && e.ref.includes("each-transfers")).length === 1 && other.code === "idempotency_conflict" && other.usage.charged === true);
   s.flags.conflict = true; const bad = await go("receipt"); s.flags.conflict = false;
   check("sources that disagree: refused, free, and the hold is given back", bad.code === "inconsistent_source" && bad.receipt.state === "released" && s.ledger.spending().held === 0);
   const before = s.ledger.spending().available; s.reverse(first.request_id);

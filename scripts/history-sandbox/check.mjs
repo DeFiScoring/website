@@ -35,7 +35,7 @@ try {
     const focus = () => page.evaluate(() => document.activeElement.id), fits = async (what) => assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${width}px ${what}: no sideways scroll`);
     const button = (name) => page.getByRole("button", { name, exact: true }), pick = (name, value) => page.getByLabel(name, { exact: true }).selectOption(value);
     const clean = async (what) => { await page.evaluate(axe); const { violations } = await page.evaluate(() => window.axe.run(document)); assert.deepEqual(violations.map((v) => `${v.id}: ${v.nodes[0].target}`), [], `${width}px axe, ${what}`); };
-    const send = async (re, by = "click") => { if (by === "click") await button("Send sample request").click(); else { await page.locator("#send").focus(); await page.keyboard.press("Enter"); } await says("result", re); return text("receipt"); };
+    const send = async (re, by = "click") => { await page.evaluate(() => { document.getElementById("result").textContent = ""; }); if (by === "click") await button("Send sample request").click(); else { await page.locator("#send").focus(); await page.keyboard.press("Enter"); } await says("result", re); return text("receipt"); };
     await clean("at the start"); await fits("at the start");
 
     // Every control has a name of its own, and a target that a finger can hit.
@@ -53,7 +53,7 @@ try {
     await page.getByLabel("Number of answers").fill(""); await says("cost", /Enter a whole number/);
 
     // Without a key, then a key by keyboard: cancel, then confirm.
-    assert.match(await send(/Refused \(HTTP 401/), /nothing/);
+    assert.match(await send(/Refused \(HTTP 401.*Nobody could confirm/), /not confirmed/);
     await page.locator("#key-create").focus(); await page.keyboard.press("Enter"); assert.equal(await focus(), "key-ask");
     await page.keyboard.press("Tab"); await page.keyboard.press("Tab"); await page.keyboard.press("Enter"); await says("key-status", /No key was made/); assert.equal(await focus(), "key-create");
     await page.keyboard.press("Enter"); await page.keyboard.press("Tab"); await page.keyboard.press("Enter"); await says("key-status", /Key made/); assert.equal(await focus(), "hide-key");
@@ -65,20 +65,26 @@ try {
     const first = await page.locator("#request-id").inputValue();
     await button("Have support reverse this charge").click(); await says("result", /given back/); assert.match(await text("receipt"), /given back in full/); assert.equal(await focus(), "result");
     await page.getByText("Show the answer").click(); await fits("with an answer");
+    await page.getByLabel("Repeat with the last Idempotency-Key").check(); await send(/repeat_ended|idempotency_conflict/);
+    await page.getByLabel("Repeat with the last Idempotency-Key").uncheck(); await pick("Request", "balance"); await send(/Answered/); await pick("Request", "transfers");
+    await page.getByLabel("Repeat with the last Idempotency-Key").check(); assert.match(await send(/idempotency_conflict.*You paid for this Idempotency-Key before/), /paid before/); await page.getByLabel("Repeat with the last Idempotency-Key").uncheck();
     await pick("Request", "gap"); assert.match(await send(/history_unavailable.*names the missing blocks.*pay nothing/), /nothing/);
     await pick("Request", "receipt"); await pick("What goes wrong", "conflict"); await send(/inconsistent_source.*pay nothing/); await pick("What goes wrong", "");
     for (const l of ["js", "python"]) { await pick("Language", l); assert.match(await text("code"), /HISTORY_KEY/); } await fits("with Python");
 
+    // Every example does in the browser what it does in Node (test/history-account.mjs).
+    for (const [id, re] of Object.entries({ absent: /Answered.*does not exist/, transfers: /Answered/, logs: /Answered/, balance: /Answered/, latest: /unsupported_block_tag/, future: /height_not_final/, receipt: /Answered \(HTTP 200\)\.$/ })) { await pick("Request", id); await send(re); }
+
     // Alert, hard stop, and back.
-    await pick("Limit for", "prj_app"); await page.getByLabel("Credits per month").fill("2"); await button("Set limit").click(); await says("budget-status", /App is now 2/);
-    await send(/Answered/); await says("alerts", /App has used 50%/); await send(/Answered/); await says("limits", /App: 2 of 2 credits used this month, stopped/);
+    await pick("Limit for", "prj_app"); await page.getByLabel("Credits per month").fill("18"); await button("Set limit").click(); await says("budget-status", /App is now 18/);
+    await send(/Answered/); await says("alerts", /App has used 50%/); await send(/Answered/); await says("limits", /App: 18 of 18 credits used this month, stopped/);
     await send(/spend_limit_reached.*pay nothing/); await page.getByLabel("Credits per month").fill("50"); await button("Set limit").click();
     await page.getByLabel("Alert at these shares").fill("80, 20"); await button("Set alerts").click(); await says("budget-status", /rising order/);
 
     // Statement, CSV, lookup.
-    await button("Show this month").click(); await says("statement-status", /Charged: 3\. Given back: 1\. Left: 498 credits/); await fits("with a statement");
+    await button("Show this month").click(); await says("statement-status", /Charged: 19\. Given back: 1\. Left: 482 credits/); await fits("with a statement");
     const [file] = await Promise.all([page.waitForEvent("download"), button("Download CSV").click()]), csv = await readFile(await file.path(), "utf8");
-    assert.match(csv, /charge_reversed/); assert.equal(findCredentials(csv).length, 0); assert.match(csv.trimEnd().split("\r\n").at(-1), /balance_so_far.*,498,/);
+    assert.match(csv, /charge_reversed/); assert.equal(findCredentials(csv).length, 0); assert.match(csv.trimEnd().split("\r\n").at(-1), /balance_so_far.*,482,/);
     await page.getByLabel("Request ID", { exact: true }).fill(first); await button("Look up").click(); await says("found", /given back in full/);
     await page.getByLabel("Request ID", { exact: true }).fill("req_0"); await button("Look up").click(); await says("lookup-status", /Not found/); assert.equal(await text("found"), "");
     await clean("in use"); if (shots) await page.screenshot({ path: path.join(shots, `chain-history-${width}.png`), fullPage: true });

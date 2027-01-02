@@ -4,10 +4,10 @@ import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 import { CHAINS, ERRORS, NOT_INCLUDED } from "../chain-history-spec.mjs";
-import { DATA_TYPE, METHODS } from "../../tools/history/gateway/request.js";
+import { METHODS } from "../../tools/history/gateway/request.js";
 import { ACTIONS, ROLES } from "../../tools/history/account/roles.js";
 import { adviceFor } from "../../tools/history/account/support.js";
-import { historyDecision } from "../../worker/lib/history/commercial-policy.js";
+import { CHAIN_TYPES, historyDecision } from "../../worker/lib/history/commercial-policy.js";
 import { ACTION, ADVICE } from "./words.mjs";
 
 const read = (path) => readFile(new URL(path, import.meta.url), "utf8");
@@ -17,7 +17,7 @@ const POLICY_CHAIN = { 1: "ethereum", 10: "optimism", 8453: "base", 42161: "arbi
 /** What the committed rights record (#1872) allows per network. It is asked, so the page cannot claim more. */
 export function realHtml(policy, now) {
   return CHAINS.map((c) => {
-    const ok = Object.entries(policy.sources).some(([source, s]) => s.chains.includes(POLICY_CHAIN[c.id]) && Object.values(DATA_TYPE).some((data_type) => METHODS.some((method) =>
+    const ok = Object.entries(policy.sources).some(([source, s]) => s.chains.includes(POLICY_CHAIN[c.id]) && CHAIN_TYPES.some((data_type) => METHODS.some((method) =>
       historyDecision(policy, { environment: "production", chain: POLICY_CHAIN[c.id], tenant_use: "personal", territory: "CH", delivery: "response", parts: [{ source, method, data_type }], store: null }, now).permitted)));
     // Rights alone do not open a network, so this never says "available".
     return `<li><strong>${esc(c.name)}:</strong> ${ok ? "right on record, not switched on" : "blocked. No right to sell this data is on record"}.</li>`;
@@ -31,7 +31,8 @@ export function rolesHtml() {
   return `<ul>${Object.entries(ACTIONS).map(([a, who]) => `<li><strong>${esc(ACTION[a])}:</strong> ${who.length === ROLES.length ? "everyone" : who.join(" and ")}.</li>`).join("")}</ul>`;
 }
 
-// The sample chain hashes with node:crypto, which a browser does not have.
+// The sample chain uses node:crypto and the byte count of Buffer, which a browser does not have.
+const BYTES = "(() => { globalThis.Buffer ??= { byteLength: (t) => new TextEncoder().encode(t).length }; })();";
 const browserHash = { name: "browser-hash", setup(b) {
   b.onResolve({ filter: /^node:crypto$/ }, () => ({ path: "hash", namespace: "sample" }));
   b.onLoad({ filter: /.*/, namespace: "sample" }, () => ({ resolveDir: fileURLToPath(new URL(".", import.meta.url)), contents: `import { sha256 } from "@noble/hashes/sha2.js"; import { bytesToHex, utf8ToBytes } from "@noble/hashes/utils.js";
@@ -42,7 +43,7 @@ const browserHash = { name: "browser-hash", setup(b) {
 export async function historySandboxFiles({ now = Date.now() } = {}) {
   const [html, base, own, policy, app] = await Promise.all([
     read("index.html"), read("../developer-sandbox/sandbox.css"), read("sandbox.css"), read("../../docs/decisions/commercial-history-rights.json").then(JSON.parse),
-    build({ entryPoints: [fileURLToPath(new URL("app.mjs", import.meta.url))], bundle: true, platform: "browser", target: "es2022", minify: true, write: false, legalComments: "none", plugins: [browserHash] }),
+    build({ entryPoints: [fileURLToPath(new URL("app.mjs", import.meta.url))], bundle: true, platform: "browser", target: "es2022", minify: true, write: false, legalComments: "none", plugins: [browserHash], banner: { js: BYTES } }),
   ]);
   const parts = { REAL: realHtml(policy, now), FREE: freeHtml(), ROLES: rolesHtml(), LEFTOUT: NOT_INCLUDED.map((t) => `<li>${esc(t)}</li>`).join("") };
   return [

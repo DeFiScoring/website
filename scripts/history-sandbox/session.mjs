@@ -55,7 +55,7 @@ export function createSession() {
   let charges = null, actor = "mem_owner", queue = Promise.resolve();
   const aged = (c) => (flags.old_coverage ? { ...c, methods: Object.fromEntries(Object.entries(c.methods).map(([k, m]) => [k, m.measured ? { ...m, measured: { ...m.measured, observed_at: new Date(clock.at - 3 * DAY).toISOString() } } : m])) } : c);
   const chains = Object.fromEntries(CHAINS.map((c) => {
-    const parts = storeParts(service, c.id), chain = storeChain(parts), source = storeSource({ id: "live", source: "live", ...parts });
+    const parts = storeParts(service, c.id), chain = storeChain(parts), source = storeSource({ id: "live", source: "live", live: true, ...parts });
     return [c.id, { finality: { method: "finalized_tag", rollup_notion: c.rollup, policy_version: "1" }, head: chain.head, coverage: async () => aged(await chain.coverage()),
       sources: [{ ...source, read: async (...a) => { if (flags.conflict) throw Object.assign(new Error("conflict"), { code: "inconsistent_source" }); return source.read(...a); } }] }];
   }));
@@ -66,7 +66,7 @@ export function createSession() {
       reserve: async (a) => { charges?.push(a.key); return ledger.reserve(a); },
       // The key ends after the charge is booked and before the answer is sent.
       capture: async (a) => { const r = ledger.capture(a); if (flags.ends_while_reading && r.ok) { const k = held.get("current"); if (k) account.revokeKey("mem_owner", k); } return r; },
-      release: async (a) => ledger.release(a), reverse: async (a) => ledger.reverse(a), status: async (k) => ledger.status(k),
+      release: async (a) => ledger.release(a), reverse: async (a) => ledger.reverse(a), status: async (a) => ledger.status(a.key),
     }) });
 
   /** One request after the other, because the gateway does not name the charge of a request yet (#1881). */
