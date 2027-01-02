@@ -413,7 +413,7 @@ const HEAD = makeChain(128);
   const w = await world({ start: 64, anchor: HEAD[63].block.hash });
   await w.feed(HEAD, 64, 95); await w.drain(); await w.final(HEAD, 95); await w.s.publish(w.lease);
   let c = await w.reader.coverage();
-  check("before the backfill the lower half is a gap", canonical(c.methods.receipts) === canonical({ ranges: [{ from: "64", to: "95" }], gaps: [{ from: "0", to: "63", reason: "not_ingested" }] }), c.methods.receipts);
+  check("before the backfill the lower half is a gap", canonical(c.methods.receipts) === canonical({ ranges: [{ from: "64", to: "95" }], gaps: [{ from: "0", to: "63", reason: "not_ingested" }], measured: null }), c.methods.receipts);
   check("a range that reaches into the gap is refused with the gap", await codeOf(async () => { try { await w.reader.blocks({ from: 60, to: 70 }); } catch (e) { throw canonical(e.detail.missing) === canonical([{ from: "60", to: "63", reason: "not_ingested" }]) ? e : new Error("gap"); } }) === "history_unavailable");
   check("an unknown transaction is then not called absent", await codeOf(() => w.reader.transaction(h("none"))) === "history_unavailable");
   const bl = await w.s.acquire("backfill", "backfill-a");
@@ -449,6 +449,9 @@ const HEAD = makeChain(128);
   await w.drain(); await w.final(HEAD, 103); await w.s.publish(w.lease);
   const n = await world(); await n.feed(HEAD, 0, 103); await n.drain(); await n.final(HEAD, 103); await n.s.publish(n.lease);
   check("history from a backfill equals history from the start", await w.output(0, 103) === await n.output(0, 103));
+  check("coverage has a row for every method of the contract, and the store proves none of them",
+    Object.keys(c.methods).join() === "headers,bodies,transactions,receipts,logs,transfers.native,transfers.erc20,transfers.erc721,transfers.erc1155,state" && Object.values(c.methods).every((m) => m.measured === null), c.methods);
+  check("what other parts answer is one gap to the checkpoint", ["transfers.native", "state"].every((m) => canonical(c.methods[m]) === canonical({ ranges: [], gaps: [{ from: "0", to: c.checkpoint.number, reason: "not_ingested" }], measured: null })), c.methods.state);
   check("coverage is then whole, and an unknown transaction is absent", (await w.reader.coverage()).methods.headers.gaps.length === 0 && (await w.reader.transaction(h("none"))).absence.searched.to === "103");
   check("the same range cannot be filled twice", await codeOf(() => w.s.openBackfill(bl, { from: 0, to: 63, anchor_hash: ZERO })) === "already_served");
 
