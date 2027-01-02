@@ -2933,10 +2933,7 @@
          ],
          "page": {
           "limit": "2",
-          "searched": {
-           "from": "0",
-           "to": "1000"
-          },
+          "searched": null,
           "next_cursor": "eyJxIjoiW1wiYWRkcmVzc2VzXCIsXCIweGExYTFhMWExYTFhMWExYTFhMWExYTFhMWExYTFhMWExYTFhMWExYTFcIixbXCJraW5kXCIsXCJlcmMyMFwiXV0iLCJjIjoiMSIsInMiOiJzY29wZV9hIiwiZyI6MSwidCI6MTAwMCwibyI6MiwiZSI6MTc5ODg5MjEwMDAwMH0.fd452c29716895034cc14624b3e6c765",
           "cursor_expires_at": "2027-01-02T12:15:00.000Z"
          },
@@ -3764,7 +3761,8 @@
      "units": {
       "$ref": "#/components/schemas/Integer"
      }
-    }
+    },
+    "description": "What this request costs, or has cost before under the same Idempotency-Key."
    },
    "Meta": {
     "type": "object",
@@ -4248,7 +4246,8 @@
       "$ref": "#/components/schemas/Integer"
      },
      "type": {
-      "$ref": "#/components/schemas/Integer"
+      "$ref": "#/components/schemas/Integer",
+      "description": "0 is a legacy transaction, also when the node leaves the field out."
      },
      "status": {
       "type": [
@@ -4301,7 +4300,15 @@
       "$ref": "#/components/schemas/Integer"
      },
      "effective_gas_price": {
-      "$ref": "#/components/schemas/Integer"
+      "oneOf": [
+       {
+        "$ref": "#/components/schemas/Integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "null has one meaning: the node did not report it. Some leave it out for old blocks."
      },
      "logs": {
       "type": "array",
@@ -4433,7 +4440,14 @@
       "$ref": "#/components/schemas/Integer"
      },
      "searched": {
-      "$ref": "#/components/schemas/Range"
+      "oneOf": [
+       {
+        "$ref": "#/components/schemas/Range"
+       },
+       {
+        "type": "null"
+       }
+      ]
      },
      "next_cursor": {
       "type": [
@@ -4452,7 +4466,7 @@
       ]
      }
     },
-    "description": "next_cursor null is the end. An empty page with a searched range is a full answer."
+    "description": "While next_cursor is set, more follows and searched is null, also on a short or empty page. The last page names the range that all pages together have searched."
    },
    "Absence": {
     "type": "object",
@@ -4758,7 +4772,7 @@
       ]
      }
     },
-    "description": "usage is null only while a charge is not settled. Otherwise a refusal costs nothing."
+    "description": "A refusal costs nothing. charged is true only when the same Idempotency-Key was charged before. null: nobody could confirm whether it was."
    },
    "RpcBlock": {
     "type": "object",
@@ -4936,7 +4950,6 @@
      "contractAddress",
      "gasUsed",
      "cumulativeGasUsed",
-     "effectiveGasPrice",
      "logs"
     ],
     "properties": {

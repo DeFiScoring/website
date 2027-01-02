@@ -10,6 +10,8 @@ Documents and one offline suite. No service, route, key, price or setting.
   charged.
 - A customer can repeat a request under an `Idempotency-Key` and pays once.
   Billing, a full service and a service that is off have codes of their own.
+- A page says when more follows. A short or empty page with a cursor is not an
+  answer yet, and names no range.
 - Error answers, examples and a client to copy come from a fixture service that
   runs offline.
 - `/api/v1` and the `/v2` sandbox are unchanged.

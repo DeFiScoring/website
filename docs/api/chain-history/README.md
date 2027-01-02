@@ -65,14 +65,15 @@ range are included. Ranges and gaps together fill 0 to the checkpoint.
 | Situation | REST | JSON-RPC |
 |---|---|---|
 | It does not exist, and the whole history was searched | 200, `data` null, `absence.searched` | `result` null |
-| Nothing happened in a covered range | 200, empty list, `page.searched` | empty list |
+| Nothing happened in a covered range | 200, empty list, `page.searched` and no `next_cursor` | empty list |
 | Part of it is not covered | 422 `history_unavailable`, with the gaps in `missing` | error -32002 |
 | It is above the checkpoint | 409 `height_not_final` | error -32020 |
 | A reorganization replaced the block | | error -32023 `not_canonical` |
 | Too many requests | 429 `rate_limited`, with `Retry-After` | error -32005 |
 
 An unknown answer is never `null`, `0` or an empty list. A receipt from before
-Ethereum had a status field gives `status` null with its reason, not success.
+Ethereum had a status field gives `status` null with its reason, not success. `effective_gas_price` is null
+when the node did not report it; JSON-RPC then leaves the field out.
 
 ## Log filters
 
@@ -90,7 +91,12 @@ is refused before any source is asked.
   new blocks become final meanwhile.
 - A cursor belongs to one query, chain, generation, checkpoint and project. It lives
   15 minutes from the first page, and a later page does not extend that.
-- `next_cursor` null is the end.
+- **`next_cursor` null is the end, and nothing else is.** One request may examine
+  only so much, so a page can be short or empty while more follows. Then it has a
+  cursor and `searched` is null. The last page names the range that all pages
+  together have searched.
+- After `generation_replaced` or `cursor_expired` the cursor is of no use. Start
+  without one.
 
 Transfers: a transfer to oneself is one entry. A mint comes from the zero
 address. An entry with amount 0 is kept. A failed transaction moves nothing.
@@ -101,8 +107,8 @@ A batch holds at most 20 members. Each is answered and counted by itself, in the
 order of the request. A refused member counts 0. A member without an id gets no
 answer, so it is not run and counts 0. A batch over the limit runs nothing.
 
-Only an answer counts, and an empty page or a proven absence is an answer. A
-refusal is never charged. `eth_chainId` asks no source and is free.
+Only an answer counts, and an empty page or a proven absence is an answer. Each
+page is one call, also a short one. A refusal is never charged. `eth_chainId` asks no source and is free.
 `quote.price` is null because no tariff is approved.
 
 **Repeating a paid request:** send an `Idempotency-Key` of your own, up to 64
@@ -112,8 +118,16 @@ under that one key, and a changed batch is a conflict. Free repeats end after a
 number and a time that the tariff sets. Name both ends of a range and a fixed
 height, so that the repeat asks for the same answer.
 
-In one case the charge is open: `charge_unconfirmed` has `usage` null. Nothing
-was sent. The same key settles it without a second charge.
+**`usage` in a refusal** has three forms:
+
+| `usage` | Means |
+|---|---|
+| `charged: false` | Nothing was charged for this |
+| `charged: true` | The same key was charged before, and this repeat was refused. It costs nothing more |
+| null | Nobody could confirm whether it was charged. Repeat with the same key: it is not charged twice |
+
+If a permission ends before the answer is sent, the charge is given back. That
+key is then used up (`repeat_ended`), and the next try needs a new one.
 
 ## Open
 
