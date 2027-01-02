@@ -125,6 +125,16 @@ export async function lendingChecks(check) {
     const enrolled = await ask({ mode: "on", env: { ETHERSCAN_API_KEY: "fixture" } });
     check("/api/defi on, nodes only in the registry and none in RPC_URL_<chainId>: the same numbers, LP value included", numbers(enrolled) === GOLDEN.managed.body && sources(enrolled).every((s, i) => s.effective === `fx-a:${IDS[i]}` && !s.mixed), sources(enrolled));
 
+    // Here the present path has no node to send a batch to, so its values come one by one from the explorer.
+    const KEY_ONLY = { ETHERSCAN_API_KEY: "fixture" }, plain = await ask({ env: KEY_ONLY }), keyOnly = await ask({ mode: "on", env: KEY_ONLY, nodes: () => ({ down: true }) });
+    // One field says more in `on`: the LP positions were tried on the nodes, and that failed. Without a reader they are never tried.
+    const but = (json) => JSON.stringify(json, (k, v) => (k === "positionsAttempted" || k === "source" ? undefined : v));
+    check("/api/defi on, no node answers and none is in RPC_URL_<chainId>: the numbers of the flag absent, the Morpho health factor included, from the explorer",
+      but(keyOnly.json) === but(plain.json) && plain.json.healthSummary.complete === true && plain.json.chains[0].protocols.some((p) => p.protocol === "morpho-blue" && p.healthFactor > 0) && sources(keyOnly).every((s) => s.effective === "legacy_etherscan" && s.reason === "unavailable"),
+      [sources(keyOnly), keyOnly.json.healthSummary]);
+    const nobody = await ask({ mode: "on", env: KEY_ONLY, nodes: () => ({ down: true }), set: { etherscan: "down" } });
+    check("…and with the explorer down as well: incomplete, and no debt is taken for none", nobody.json.chains.every((c) => c.protocols.find((p) => p.protocol === "aave-v3").readFailed) && nobody.json.healthSummary.complete === false, nobody.json.healthSummary);
+
     const pub = await ask({ mode: "on", env: PUBLIC_ONLY_ENV, nodes: () => ({ down: true }) });
     check("/api/defi on: values from the public RPC are named legacy_public and marked unverified_source", numbers(pub) === GOLDEN.managed.body && pub.json.chains.every((c) => c.source.effective === "legacy_public" && c.unverified_source === true), sources(pub));
   }
@@ -190,6 +200,20 @@ export async function lendingChecks(check) {
         together.every((t, i) => t === alone[i]) && src(together[0]).every((s) => s === "fx-a") && src(together[1]).every((s) => s === "fx-a") && src(together[2]).every((s) => s.startsWith("legacy_"))
           && names.map(blocks).join("|") === at.join("|") && Number(at[0]) === Number(at[1]) + 3 && at[2] === "" && seen.length === logged && seen.length > 0 && seen.every(([k]) => k === "wrong") && seen.some(([, why]) => why === "wrong_network"),
         [together.map(src), names.map(blocks), at, seen.slice(0, 6)]);
+    } finally { globalThis.fetch = realFetch; }
+  }
+
+  {
+    // In shadow the comparisons wait in a queue. It belongs to one request.
+    const w = createWorld({ chains }), bound = {}, lines = { right: [], wrong: [] };
+    for (const k of Object.keys(lines)) for (const id of IDS) for (const p of ["fx-a", "fx-b"]) {
+      (bound[k] ||= {})[bindingOf(`${p}:${id}`)] = w.addNode(`${k}-${p}-${id}`, id); Object.assign(w.state.node[`${k}-${p}-${id}`], { delayMs: 2, ...(k === "wrong" ? { callAnswer: () => "0x" + "7".padStart(64, "0").repeat(6) } : {}) });
+    }
+    globalThis.fetch = w.fetch;
+    try {
+      await Promise.all(Object.keys(lines).map((k) => handleDeFi(new Request(`https://x.test/api/defi?tier=1&wallet=${WALLET}`), { ...LEGACY_ENV, ...FLAGS, CHAIN_READER_MODE: "shadow", HEALTH_DB: db, ...bound[k] }, {}, { record, log: (l) => lines[k].push(l) })));
+      const of = (k) => lines[k].filter((l) => l.event === "chain_reader_shadow" && l.label.startsWith("eth_call") && l.match !== null).map((l) => l.match);   // null: over the limit of reads
+      check("two requests at once in shadow: each compares its own reads with its own nodes", of("right").length > 5 && of("right").every((m) => m === true) && of("wrong").length > 5 && !of("wrong").includes(true), [of("right"), of("wrong")]);
     } finally { globalThis.fetch = realFetch; }
   }
 

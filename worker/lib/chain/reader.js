@@ -183,7 +183,7 @@ export async function chainReader(env, {
 
   // A managed provider names no final block, so it has no adapter for a published read.
   const managed = (endpoint, provider, chain) => (readClass !== "interactive" || !MANAGED_PROVIDERS.includes(provider.id) ? null
-    : createManagedAdapter(env, { provider: provider.id, chain, endpointId: endpoint.id, head: () => read(chain.id, "getHead", { tag: "latest" }) }));
+    : createManagedAdapter(env, { provider: provider.id, chain, fetch, endpointId: endpoint.id, head: () => read(chain.id, "getHead", { tag: "latest" }) }));
   const build = buildAdapter || ((endpoint, provider, chain) => (provider.kind === "managed" ? managed(endpoint, provider, chain) : provider.kind !== "https_rpc" || !endpoint.locator_ref || chain.family !== "evm" ? null
     : createCompatAdapter(env, { endpoint_id: endpoint.id, read_class: readClass }, {
       rpcCall, fetch, budget: EGRESS_BUDGET, expected: { networkId: chain.expected_network_id, genesisHash: chain.expected_genesis_hash },
