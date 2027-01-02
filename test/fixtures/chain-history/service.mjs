@@ -28,7 +28,7 @@ const refuse = (code, extra) => { throw new Refused(code, extra); };
 const GAPS = {
   1: { logs: [[500, 599, "not_ingested"]], state: [[0, 899, "source_pruned"]] },
   10: { transactions: [[0, 99, "not_ingested"]], receipts: [[0, 199, "source_pruned"]], state: [[0, HEAD, "not_ingested"]] },
-  8453: { bodies: [[900, 949, "not_checked"]], logs: [[600, 600, "not_checked"]], "transfers.erc1155": [[300, 399, "sources_disagree"]], state: [[0, HEAD, "not_ingested"]] },
+  8453: { bodies: [[900, 949, "not_checked"]], logs: [[499, 499, "not_checked"]], "transfers.erc1155": [[300, 399, "sources_disagree"]], state: [[0, HEAD, "not_ingested"]] },
   42161: { receipts: [[0, 99, "not_ingested"]], logs: [[0, 99, "not_ingested"]], state: [[0, HEAD, "not_ingested"]] },
   137: { "transfers.native": [[0, HEAD, "no_right"]], state: [[0, HEAD, "not_ingested"]] },
 };

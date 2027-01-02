@@ -2626,17 +2626,17 @@
          "ranges": [
           {
            "from": "0",
-           "to": "599"
+           "to": "498"
           },
           {
-           "from": "601",
+           "from": "500",
            "to": "1000"
           }
          ],
          "gaps": [
           {
-           "from": "600",
-           "to": "600",
+           "from": "499",
+           "to": "499",
            "reason": "not_checked"
           }
          ],
@@ -3013,34 +3013,57 @@
      "path": "/v1/chains/8453/logs?from_block=600&to_block=1000&address=0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3&topic0=0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef"
     },
     "response": {
-     "status": 422,
+     "status": 200,
      "headers": {
       "cache-control": "no-store",
       "x-request-id": "req_6"
      },
      "body": {
       "api_version": "chain-history/1-proposed",
-      "error": {
-       "code": "history_unavailable",
-       "message": "Part of what was asked is outside the measured ranges. The answer is unknown, not empty.",
-       "retryable": false,
-       "retry_after_s": null,
-       "missing": [
-        {
-         "from": "600",
-         "to": "600",
-         "reason": "not_checked"
-        }
-       ],
+      "data": [
+       {
+        "block_number": "600",
+        "block_hash": "0xf5748bf5208fd5c86a5e49b3e7d4af1743511f739e2e5c4fb3b7ff01c2fb2fa8",
+        "transaction_hash": "0x2abd03c7b978e5c298241f851ccf4c71f31525ad80bbabd5d48d37728861de6d",
+        "transaction_index": "0",
+        "log_index": "0",
+        "address": "0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3",
+        "topics": [
+         "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+         "0x000000000000000000000000b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2",
+         "0x000000000000000000000000a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1"
+        ],
+        "data": "0x0000000000000000000000000000000000000000000000000000000000000258"
+       }
+      ],
+      "page": {
+       "limit": "50",
+       "searched": {
+        "from": "600",
+        "to": "1000"
+       },
+       "next_cursor": null,
+       "cursor_expires_at": null
+      },
+      "meta": {
+       "chain_id": "8453",
+       "caip2": "eip155:8453",
+       "generation": "gen_1",
        "checkpoint": {
         "number": "1000",
         "hash": "0x02f3bfcdb20d0b50c36b5b532759e2f62d74567dcc02fd946bcb2201f38c6bb8"
+       },
+       "finality": {
+        "method": "finalized_tag",
+        "rollup_notion": "l1_finalized",
+        "policy_version": "1"
+       },
+       "observed_at": "2027-01-02T12:00:00.000Z",
+       "request_id": "req_6",
+       "usage": {
+        "charged": true,
+        "units": "1"
        }
-      },
-      "request_id": "req_6",
-      "usage": {
-       "charged": false,
-       "units": "0"
       }
      }
     }
