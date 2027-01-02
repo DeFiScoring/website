@@ -19,7 +19,7 @@
 import { API_VERSION, CHAINS, COVERAGE_METHODS, ERRORS, IDEMPOTENCY, LIMITS, NOT_INCLUDED, RETRY_AFTER } from "../../../scripts/chain-history-spec.mjs";
 import { historyDecision, storedDecision } from "../../../worker/lib/history/commercial-policy.js";
 import { createPaidRead, digestOf, memberKey } from "../../../worker/lib/history/paid-read.js";
-import { answers, askedAs, coverageList, hex, restData, rpcResult } from "./answers.js";
+import { answers, askedAs, coverageList, hex, restData, rpcResult, gapsBetween, heightsOf, servedFrom } from "./answers.js";
 import { covers, identityProblem, keyDigest, sameParty } from "./authority.js";
 import { createCursors } from "./cursor.js";
 import { limitProblems } from "./limits.js";
@@ -37,7 +37,7 @@ const FROM_LEDGER = Object.freeze({
   wrong_mode: "access_denied", idempotency_conflict: "idempotency_conflict", in_progress: "request_in_progress", quote_changed: "price_changed", charge_reversed: "repeat_ended",
   repeat_not_set: "repeat_ended", repeats_used: "repeat_ended", repeat_too_late: "repeat_ended", result_changed: "answer_changed",
 });
-const GAP_REASONS = new Set(["not_ingested", "source_pruned", "sources_disagree", "no_right", "expired"]);
+const GAP_REASONS = new Set(["not_ingested", "source_pruned", "sources_disagree", "no_right", "expired", "not_checked"]);
 const gapList = (v) => (Array.isArray(v) ? v.filter((g) => /^\d{1,20}$/.test(g?.from) && /^\d{1,20}$/.test(g?.to)).slice(0, 100).map((g) => ({ from: String(g.from), to: String(g.to), reason: GAP_REASONS.has(g.reason) ? g.reason : "not_ingested" })) : []);
 const HEADERS = { "content-type": "application/json", "cache-control": "no-store", "x-content-type-options": "nosniff" };
 const bytes = (v) => new TextEncoder().encode(JSON.stringify(v)).length;
@@ -143,7 +143,7 @@ export function createGateway({ config, authority, ledgerFor, policy, chains, po
    */
   async function readOne(ctx, op, { key, call }) {
     const { who, digest, signal } = ctx;
-    let failure = null, detail = null, from = null, denial = null, ledgerSays = null, sourceFailure = null, reading = null, replay = false, retry = null, head = null;
+    let failure = null, detail = null, from = null, denial = null, ledgerSays = null, sourceFailure = null, reading = null, replay = false, retry = null, head = null, missing = [];
     try {
       if (!METHODS.includes(op.method) || !on(op.chain, op.method)) refuse("not_enabled");
       if (!covers(who, op)) refuse("access_denied");
@@ -161,8 +161,19 @@ export function createGateway({ config, authority, ledgerFor, policy, chains, po
       const { page } = op, reaches = (n) => /^\d{1,20}$/.test(n ?? "") && BigInt(n) >= BigInt(head.checkpoint.number);
       const at = { ...resolve(op, head.checkpoint), ...(op.kind === "logs" || op.kind === "transfers" ? { limit: page?.limit ?? LIMITS.log_results } : {}) }, after = begun?.after ?? null;
       const shown = (v) => (ctx.rpc ? rpcResult(at, v) : restData(at, v));
+      // What no second source has checked is not served, from no source and no cache, and is never called absent.
+      let coverage;
+      try { coverage = await until(signal, () => c.coverage()); } catch (e) { refuse(e.code === "timeout" ? "timeout" : "source_unavailable"); }
+      if (coverage?.generation !== head.generation || !reaches(coverage.checkpoint?.number)) refuse("source_unavailable");   // it moved between two questions
+      const gaps = (heights) => gapsBetween(coverage, servedFrom(at), heights) ?? refuse("inconsistent_source");
+      const asked = at.height !== undefined || at.from !== undefined ? gaps(heightsOf(at, {}, head.checkpoint.number)) : [];
+      if (asked.length) refuse("history_unavailable", { missing: asked, checkpoint: head.checkpoint });
       const good = (v) => {
         if (!answers(at, v, head.checkpoint)) { failure = "inconsistent_source"; return false; }
+        const heights = heightsOf(at, v, head.checkpoint.number);
+        if (!heights) { failure = "inconsistent_source"; return false; }
+        missing = gaps(heights);
+        if (missing.length) { failure = "history_unavailable"; return false; }
         if (ctx.bytes + bytes(shown(v)) > limits.response_bytes) { failure = "result_too_large"; return false; }
         return true;
       };
@@ -206,7 +217,7 @@ export function createGateway({ config, authority, ledgerFor, policy, chains, po
             if (r.generation !== head.generation) refuse("generation_replaced");
             if (!reaches(r.checkpoint?.number)) refuse(r.checkpoint ? "generation_replaced" : "inconsistent_source");
             if (r.value?.data === null && !(r.searched?.from === "0" && reaches(r.searched.to))) refuse("inconsistent_source");
-            if (!good(r.value)) refuse(failure);
+            if (!good(r.value)) refuse(failure, { missing });
             if (at.kind === "logs" && !page && r.value.next !== null) refuse("result_too_large");
             return r.value;
           } catch (e) {
@@ -221,7 +232,7 @@ export function createGateway({ config, authority, ledgerFor, policy, chains, po
         const code = out.reason === "charge_unconfirmed" ? out.reason : denial ?? ledgerCode
           ?? (out.reason === "result_changed" || out.reason === "charge_reversed" ? FROM_LEDGER[out.reason] : out.reason === "ledger_unavailable" ? "billing_unavailable" : out.reason === "source_failed" || out.reason === "result_invalid" ? sourceFailure ?? failure ?? "source_unavailable" : "rights_denied");
         const usage = (out.reversal_pending && !replay) || out.reason === "charge_unconfirmed" ? OPEN : undefined;
-        const said = sourceFailure === code ? detail : null;
+        const said = sourceFailure === code ? detail : failure === code ? { missing } : null;
         if (ledgerSays?.retry_at) retry = Math.max(1, Math.ceil((ledgerSays.retry_at - now()) / 1000));
         return { refused: new Refusal(code, { missing: gapList(said?.missing), checkpoint: code === "height_not_final" || code === "history_unavailable" ? head.checkpoint : null, retry }), usage, key, head };
       }

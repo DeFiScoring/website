@@ -70,20 +70,48 @@ const ASKED_AS = Object.freeze({
   headers: blocks(false), bodies: blocks(true), transactions: [{ kind: "transaction", method: "eth_getTransactionByHash" }], receipts: [{ kind: "receipt", method: "eth_getTransactionReceipt" }], logs: [{ kind: "logs", method: "eth_getLogs" }], state,
 });
 export const askedAs = (method) => ASKED_AS[method] ?? [{ kind: "transfers", method: "transfers" }];
+/** What has to be checked before an answer of this kind is served. */
+export const servedFrom = (op) => (op.kind === "block" ? ["bodies"] : op.kind === "transfers" ? op.kinds.map((k) => "transfers." + k) : [{ transaction: "transactions", receipt: "receipts" }[op.kind] ?? op.kind]);
+/** Where an answer comes from: [from, to], or null when the source did not say. An absence comes from all of it. */
+export function heightsOf(op, { data, height }, top) {
+  if (op.height !== undefined) return [op.height, op.height];
+  if (op.from !== undefined) return [op.from, op.to];
+  if (data === null) return [0, Number(top)];
+  const at = op.kind === "block" ? data?.block?.number : op.kind === "logs" ? height : data?.block_number;
+  return INT.test(at ?? "") ? [Number(at), Number(at)] : null;
+}
 /**
- * The list of the contract, or null when the parts do not fill 0 to the checkpoint or a range has no measurement.
+ * One method: { ranges, gaps, measured }, or null when they do not fill 0 to `end`. Ranges that no second source
+ * has checked are gaps (#1874). Strict by default; whether they may be served with a mark is the owner's decision.
+ */
+function rowOf(m, end) {
+  if (!m || !Array.isArray(m.ranges) || !Array.isArray(m.gaps)) return null;
+  const all = [...m.ranges.map(({ from, to }) => ({ from, to, ...(m.measured ? {} : { reason: "not_checked" }) })), ...m.gaps].sort((a, b) => (n(a.from) < n(b.from) ? -1 : 1));
+  let at = 0n;
+  for (const p of all) { if (n(p.from) !== at || n(p.to) < at) return null; at = n(p.to) + 1n; }
+  return at === end + 1n ? { ranges: all.filter((p) => !p.reason), gaps: all.filter((p) => p.reason), measured: m.ranges.length ? m.measured ?? null : null } : null;
+}
+/** The gaps of `methods` between two heights, or null when the coverage cannot be read. */
+export function gapsBetween(coverage, methods, [from, to]) {
+  const out = [];
+  for (const method of methods) {
+    const row = rowOf(coverage?.methods?.[method], n(coverage?.checkpoint?.number));
+    if (!row) return null;
+    out.push(...row.gaps.filter((g) => n(g.from) <= BigInt(to) && n(g.to) >= BigInt(from)));
+  }
+  return out;
+}
+/**
+ * The list of the contract, or null when the parts do not fill 0 to the checkpoint.
  * A method that `allowed` refuses is shown as one gap, whatever the store has.
  */
 export function coverageList(methods, checkpoint, allowed) {
   const end = BigInt(checkpoint.number), out = [];
   for (const method of COVERAGE_METHODS) {
     if (!allowed(method)) { out.push({ method, status: "none", ranges: [], gaps: [{ from: "0", to: String(end), reason: "no_right" }], measured: null }); continue; }
-    const m = methods?.[method];
-    if (!m || !Array.isArray(m.ranges) || !Array.isArray(m.gaps)) return null;
-    let at = 0n;
-    for (const p of [...m.ranges, ...m.gaps].sort((a, b) => (n(a.from) < n(b.from) ? -1 : 1))) { if (n(p.from) !== at || n(p.to) < at) return null; at = n(p.to) + 1n; }
-    if (at !== end + 1n || (m.ranges.length > 0) !== !!m.measured) return null;
-    out.push({ method, status: !m.ranges.length ? "none" : m.gaps.length ? "partial" : "complete", ranges: m.ranges, gaps: m.gaps, measured: m.measured ?? null });
+    const m = rowOf(methods?.[method], end);
+    if (!m) return null;
+    out.push({ method, status: !m.ranges.length ? "none" : m.gaps.length ? "partial" : "complete", ...m });
   }
   return out;
 }

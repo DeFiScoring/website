@@ -276,7 +276,7 @@ console.log("Sources that fail or lie");
   const moves = createService().world.get("1").transfers.filter((t) => t.from === ALICE).map((t) => ({ ...t, direction: t.from === t.to ? "self" : "out" })).filter((t) => +t.block_number <= 1000), q = { kind: "transfers", address: ALICE, kinds: [...C.TRANSFER_KINDS], from: 0, to: 1000, limit: 50 };
   eq("a transfer list: right direction passes, the wrong one or a stranger's does not", [answers(q, { data: moves, next: null }, top), answers(q, { data: [{ ...moves[0], direction: "in" }], next: null }, top), answers(q, { data: [{ ...moves[0], from: BOB, to: BOB, direction: "self" }], next: null }, top)], [true, false, false]);
   const w = world(); w.hooks.coverage = () => ({ generation: "gen_1", checkpoint: { number: "1000", hash: "0x" + "1".repeat(64) }, methods: Object.fromEntries(C.COVERAGE_METHODS.map((m) => [m, { ranges: [{ from: "0", to: "1000" }], gaps: [], measured: null }])) });
-  eq("a range without a measurement is not shown as coverage", code(await w.ask(one + "/coverage")), "inconsistent_source");
+  const r = await w.ask(one + "/coverage"); eq("a range without a measurement is shown as a gap that nobody checked", r.body.data.methods.map((m) => [m.status, m.ranges.length, m.measured, ...m.gaps.map((g) => [g.from, g.to, g.reason].join())].join("|")), C.COVERAGE_METHODS.map(() => "none|0||0,1000,not_checked"));
 }
 
 console.log("Charges");
@@ -292,7 +292,7 @@ console.log("Charges");
   const w = world(), m = [call(1, "eth_getBlockByNumber", "0x1", false), call(2, "eth_getBalance", ALICE, "0x1"), call(3, "eth_getBlockByNumber", "0x1", false)], r = await batch(w, m, once("b"));
   eq("a batch charges the answered members, each once", [r.headers["x-history-units"], w.spent()], ["1,0,1", { used: 2, held: 0 }]);
   const again = await batch(w, m.map((x) => ({ ...x, id: "new" + x.id })), once("b")); eq("repeated with new ids: no second charge, and the new ids", [again.body.map((x) => x.id), w.spent().used], [["new1", "new2", "new3"], 2]);
-  eq("one member changed: the whole batch conflicts", (await batch(w, [m[0], m[1], call(3, "eth_getBlockByNumber", "0x2", false)], once("b"))).body.map((x) => x.error?.data.code), Array(3).fill("idempotency_conflict"));
+  eq("one member changed: the whole batch conflicts, and the one that is not covered stays refused", (await batch(w, [m[0], m[1], call(3, "eth_getBlockByNumber", "0x2", false)], once("b"))).body.map((x) => x.error?.data.code), ["idempotency_conflict", "history_unavailable", "idempotency_conflict"]);
 }
 {
   const p = world({ credits: 2 }), s = []; for (let i = 0; i < 3; i++) s.push(await p.ask(block)); eq("the credits are used up: 402, and the source is not asked", [s.map((r) => r.status), code(s[2]), p.sources()], [[200, 200, 402], "spend_limit_reached", 2]);
@@ -426,6 +426,35 @@ console.log("What is written down");
   const s = JSON.stringify(w.state.seen); check("no key, address, organization or own key in it", !new RegExp([ALICE, "dfs_hst", "org_", "mine"].join("|")).test(s), s);
   const r = await w.ask(block); eq("answers are never kept by others", [r.headers["cache-control"], r.headers["x-content-type-options"]], ["no-store", "nosniff"]);
   eq("grants, prices and switches use the same names for methods", METHODS.length, 10);
+}
+
+console.log("History that no second source has checked");
+{
+  // The source has everything and would serve it. Only the coverage says what was checked.
+  const only = (x, change) => { const real = x.parts.chains[1].coverage; x.parts.chains[1].coverage = async () => { const c = structuredClone(await real()); change(c.methods, c); return c; }; return x; };
+  const unchecked = (...names) => (ms) => { for (const k of names.length ? names : C.COVERAGE_METHODS) ms[k].measured = null; };
+  const reason = (r) => [code(r), (r.body.error?.data ?? r.body.error)?.missing?.[0]?.reason ?? null];
+  const free = { used: 0, held: 0 }, gap = ["history_unavailable", "not_checked"];
+  const reads = { "a block by height": [(w) => w.ask(block), 0], "a block by hash": [(w) => w.rpc("eth_getBlockByHash", [w.service.world.get("1").bh(250), false]), 1], "a block hash nobody knows": [(w) => w.rpc("eth_getBlockByHash", ["0x" + "9".repeat(64), false]), 1],
+    "a transaction": [(w) => w.ask(`${one}/transactions/${w.service.tx("1", 101)}`), 1], "a receipt nobody knows": [(w) => w.ask(`${one}/receipts/${w.service.unknown}`), 1], "an empty log range": [(w) => w.ask(`${one}/logs?from_block=1&to_block=2&address=${TOKEN}`), 0],
+    "the logs of a block by hash": [(w) => w.rpc("eth_getLogs", [{ blockHash: w.service.world.get("1").bh(250), address: TOKEN }]), 1], "transfers": [(w) => w.ask(`${one}/addresses/${ALICE}/transfers`), 0], "a balance": [(w) => w.rpc("eth_getBalance", [ALICE, "0x3e8"]), 0] };
+  for (const [name, [read, sources]] of Object.entries(reads)) {
+    const open = world(), good = await read(open), w = only(world(), unchecked()), r = await read(w);
+    eq(`${name}: answered when checked, otherwise a named gap, free`, [good.status, "error" in good.body, reason(r), "result" in r.body || "data" in r.body, w.sources(), w.spent()], [200, false, gap, false, sources, free]);
+  }
+  const s = only(world(), (ms) => { ms.bodies.ranges = [{ from: "0", to: "249" }, { from: "251", to: "1000" }]; ms.bodies.gaps = [{ from: "250", to: "250", reason: "not_checked" }]; }), at = async (n) => (await s.ask(`${one}/blocks/${n}`)).status;
+  eq("one unchecked block: its neighbours are served, it is not", [await at(249), await at(250), await at(251)], [200, 422, 200]);
+  eq("and an unknown hash is not called absent while it is there", reason(await s.rpc("eth_getBlockByHash", ["0x" + "9".repeat(64), false])), gap);
+  const m = only(world(), unchecked("receipts")); eq("one method does not vouch for another", [(await m.ask(`${one}/transactions/${m.service.tx("1", 101)}`)).status, ...reason(await m.ask(`${one}/receipts/${m.service.tx("1", 101)}`))], [200, ...gap]);
+  let gone = false; const c = only(world({ cached: true }), (ms) => { if (gone) unchecked()(ms); }), hash = ["eth_getTransactionByHash", [c.service.tx("1", 101)]]; await c.rpc(...hash); gone = true; const before = c.spent().used, rc = await c.rpc(...hash);
+  eq("when the evidence ends, a cached copy is not served either", [reason(rc), c.spent().used - before], [gap, 0]);
+  const k = only(world(), (ms) => { if (gone) unchecked()(ms); }); gone = false; await k.ask(block, once("p")); gone = true; const rk = await k.ask(block, once("p")); eq("a repeat after that is refused, and names what was paid before", [reason(rk), rk.body.usage], [gap, { charged: true, units: "1" }]);
+  for (const [name, change, want] of [["of another generation", (_, x) => { x.generation = "gen_2"; }, "source_unavailable"], ["that ends below the checkpoint", (_, x) => { x.checkpoint.number = "999"; }, "source_unavailable"], ["without a row for the method", (ms) => { delete ms.bodies; }, "inconsistent_source"], ["with a hole", (ms) => { ms.bodies.ranges = [{ from: "0", to: "9" }]; }, "inconsistent_source"]]) {
+    const x = only(world(), change), r = await x.ask(block); eq(`coverage ${name}: nothing is served`, [code(r), x.sources(), x.spent()], [want, 0, free]);
+  }
+  const d = world(); d.hooks.coverage = down; eq("coverage that is down: nothing is served", [code(await d.ask(block)), d.sources()], ["source_unavailable", 0]);
+  const q = world(), src = q.parts.chains[1].sources[0], old = src.read; src.read = async (...a) => { const r = await old(...a); delete r.value.height; return r; };
+  eq("logs of a block by hash from a source that does not say its height", [code(await q.rpc("eth_getLogs", [{ blockHash: q.service.world.get("1").bh(250), address: TOKEN }])), q.spent()], ["inconsistent_source", free]);
 }
 
 console.log("One fault of the ledger or of a source, in a batch (second review)");

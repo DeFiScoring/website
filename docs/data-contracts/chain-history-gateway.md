@@ -98,6 +98,21 @@ checkpoint.
 refuses that member only. The others are answered and charged. The charges of all
 refused members are looked up at the same time, within one `settle_ms`.
 
+## History that no second source has checked
+
+Stored is not enough. Before each read the gateway asks the chain's `coverage()`. A
+height counts only in a range with `measured`, and only for the method that was asked.
+
+- Otherwise the answer is `history_unavailable` with the gap, here `not_checked`. It is
+  free. Where the heights are known, no source is asked.
+- "It does not exist" needs the whole history to the checkpoint.
+- A cached answer goes the same way, so it ends with its evidence.
+- Coverage that is down, of another generation, or shorter than the checkpoint serves nothing.
+
+**This is the strict default. Whether unchecked history may be served with a mark is
+open for the owner.** Each read asks for the coverage once, so a store should keep it
+at hand.
+
 ## What the parts must provide
 
 - **Every source** says `live: true`, or gives the `artifact` it reads with its own
