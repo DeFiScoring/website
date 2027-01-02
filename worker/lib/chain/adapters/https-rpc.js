@@ -23,11 +23,14 @@
 //   - errors reduced to the closed #205 set with code-only detail, so no
 //     upstream message, URL or credential reaches an envelope or a log.
 import { ChainError, defineAdapter } from "../interface.js";
+import { readBody, readReceipt, readTransaction } from "../receipt.js";
+import { checkCoverage, floorOf } from "../coverage.js";
 
 export const READ_METHODS = Object.freeze([
   "eth_chainId", "eth_blockNumber", "eth_getBlockByNumber", "eth_getBlockByHash",
   "eth_getBalance", "eth_getTransactionCount", "eth_call", "eth_getLogs",
   "eth_getCode", "eth_getStorageAt",
+  "eth_getTransactionByHash",
   "eth_getTransactionReceipt",   // owner decision D08 (#787): receipts yes, eth_getProof no
   "eth_gasPrice", "eth_maxPriorityFeePerGas", // getFeeData (#1722)
 ]);
@@ -136,10 +139,11 @@ export function createHttpsRpcAdapter({
   let verifiedAt = null;
   let rpcSeq = 0;
   const usage = { day: null, count: 0, refused: 0, byMethod: {} };
-  const caps = { latest_block: null, finalized_block: null, state_at_block: null, archive: null, logs: null, batch: null, max_log_range: null, earliest_block: null, verified_at: null };
+  const caps = { latest_block: null, finalized_block: null, state_at_block: null, archive: null, logs: null, batch: null, max_log_range: null, archive_probe_block: null, verified_at: null };
   let knownHead = null;      // last head seen (number), for the archive guard
   let knownFinal = null;     // last finalized number seen, for published pinning
   let broken = new Set();    // capabilities the last probe got a malformed answer for
+  let coverage = null;       // checked history per method (coverage.js), or null
   let unmet = false;         // a required capability is not verified; no identity check or read clears this
 
   /** "revoked" wins over every later state. It can come while an answer is awaited, so each state set after a wait goes through here. */
@@ -232,7 +236,7 @@ export function createHttpsRpcAdapter({
 
   const blockOf = (b) => {
     if (!b || !isHash(b.hash) || !isHash(b.parentHash)) throw new ChainError("malformed", "block");
-    return { number: num(b.number), hash: b.hash, parentHash: b.parentHash, timestamp: num(b.timestamp) };
+    return { number: num(b.number), hash: b.hash, parentHash: b.parentHash, timestamp: num(b.timestamp), transactions: b.transactions };
   };
   const pin = (b) => ({ number: b.number, hash: b.hash });
 
@@ -284,6 +288,17 @@ export function createHttpsRpcAdapter({
     return { v, block: pin(b) };
   }
 
+  /** A transaction or its receipt. The block it names must be the canonical one, and that block's own list must have it in the same place. */
+  async function mined({ hash }, method, readOne) {
+    await gate();
+    if (!isHash(hash)) throw new ChainError("malformed", "hash");
+    const value = readOne(await call(method, [lower(hash)]), hash);
+    const b = await resolve({ block: value.blockNumber });
+    if (lower(b.hash) !== value.blockHash) throw new ChainError("unavailable", "not_canonical");
+    if (readBody(b.transactions)[value.transactionIndex] !== lower(hash)) throw new ChainError("malformed", "transaction_index");
+    return { value, block: pin(b), finality: "at_block" };
+  }
+
   const operations = {
     async identifyNetwork() {
       await gate();
@@ -299,6 +314,13 @@ export function createHttpsRpcAdapter({
       const b = await resolve(req);
       return { value: { number: b.number, hash: b.hash, parentHash: b.parentHash, timestamp: b.timestamp }, block: pin(b), finality: "at_block" };
     },
+    async getBlockTransactions(req) {
+      await gate();
+      const b = await resolve(req);
+      return { value: readBody(b.transactions), block: pin(b), finality: "at_block" };
+    },
+    getTransaction: (req) => mined(req, "eth_getTransactionByHash", readTransaction),
+    getReceipt: (req) => mined(req, "eth_getTransactionReceipt", readReceipt),
     async getBalanceAt(req) {
       await gate();
       if (!isAddr(req.address)) throw new ChainError("malformed", "address");
@@ -350,6 +372,7 @@ export function createHttpsRpcAdapter({
       if (!Array.isArray(raw)) throw new ChainError("malformed", "logs");
       const value = raw.map((l) => {
         if (!l || !isHash(l.blockHash) || !Array.isArray(l.topics) || !isData(l.data)) throw new ChainError("malformed", "log");
+        if (l.removed === true) throw new ChainError("unavailable", "log_removed");   // its block was replaced
         const out = { blockNumber: num(l.blockNumber), blockHash: l.blockHash, logIndex: num(l.logIndex), address: lower(l.address) };
         if (out.blockNumber < req.fromBlock || out.blockNumber > req.toBlock || (req.address && out.address !== lower(req.address))) throw new ChainError("malformed", "log_outside_request");
         if (out.blockNumber === to.number && lower(out.blockHash) !== lower(to.hash)) throw new ChainError("unavailable", "reorged_during_read");
@@ -380,6 +403,7 @@ export function createHttpsRpcAdapter({
     try { return await probe(options); }
     catch (e) {
       for (const c of Object.keys(caps)) caps[c] = null;
+      coverage = null;
       broken = new Set();
       unmet = !!options?.required?.length;
       if (unmet && state === "verified") state = "capability-missing";
@@ -401,7 +425,7 @@ export function createHttpsRpcAdapter({
     const old = Math.min(archiveBlock, head.number);
     caps.state_at_block = await stateAnswers("state_at_block", head.number);
     caps.archive = caps.state_at_block && await stateAnswers("archive", old);
-    caps.earliest_block = caps.archive ? old : null;
+    caps.archive_probe_block = caps.archive ? old : null;   // one block that was answered, not a first block
     // log range: the widest range on the ladder the node accepts
     caps.logs = false; caps.max_log_range = null;
     // A span wider than the chain is tested as the whole chain and recorded as
@@ -437,7 +461,7 @@ export function createHttpsRpcAdapter({
       rows.push({
         endpoint_id: endpointId, capability: c,
         state: v === true ? "verified" : broken.has(c) ? "failed_verification" : v === false ? "not_offered" : "declared",
-        earliest_block: c === "archive" && v ? caps.earliest_block : null,
+        earliest_block: c === "archive" && v ? floorOf(coverage, "state", clock()) : null,
         max_log_range: c === "logs" && v ? caps.max_log_range : null,
         verified_at: v === true ? caps.verified_at : null,
       });
@@ -448,9 +472,12 @@ export function createHttpsRpcAdapter({
   const control = {
     verify: async () => { await verifyIdentity(); return state; },
     probeCapabilities,
+    /** Check this endpoint against known answers (coverage.js). A check that could not finish leaves no earlier one in force. */
+    async checkCoverage(options) { coverage = null; coverage = await checkCoverage({ now: clock(), ...options, adapter }); return coverage; },
     capabilityRows,
     revoke() { state = "revoked"; verifiedAt = null; return state; },
     get state() { return state; },
+    get coverage() { return coverage; },
     get capabilities() { return { ...caps }; },
     get usage() { return { day: usage.day, count: usage.count, refused: usage.refused, byMethod: { ...usage.byMethod } }; },
     readClass,

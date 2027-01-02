@@ -8,11 +8,12 @@
 // path by accident.
 import http from "node:http";
 import { SimNodeError } from "./endpoints.mjs";
+import { rpcTransaction, rpcReceipt } from "./rpc-records.mjs";
 
 export const READ_METHODS = Object.freeze([
   "eth_chainId", "net_version", "eth_blockNumber", "eth_getBlockByNumber", "eth_getBlockByHash",
   "eth_getBalance", "eth_getTransactionCount", "eth_call", "eth_getLogs", "eth_gasPrice",
-  "eth_getCode", "eth_getStorageAt",
+  "eth_getCode", "eth_getStorageAt", "eth_getTransactionByHash", "eth_getTransactionReceipt",
 ]);
 
 const SELECTORS = { "0x70a08231": "balanceOf", "0x18160ddd": "totalSupply", "0x313ce567": "decimals" };
@@ -47,7 +48,8 @@ export function handleRpc(endpoint, req) {
       if (a.missing) return err(id, -32000, a.missing === "pruned" ? "missing trie node" : "header not found");
       return ok(f(a.value));
     };
-    const block = (b) => b && ({ number: hex(b.number), hash: b.hash, parentHash: b.parentHash, timestamp: hex(b.timestamp), transactions: [] });
+    // A node that deleted a block's body still gives the header; the list is then absent, not empty.
+    const block = (b) => b && ({ number: hex(b.number), hash: b.hash, parentHash: b.parentHash, timestamp: hex(b.timestamp), transactions: endpoint.bodyOf(b.number) });
     switch (method) {
       case "eth_chainId": case "net_version": {
         const net = endpoint.identity().value.networkId;
@@ -61,6 +63,10 @@ export function handleRpc(endpoint, req) {
       case "eth_getBlockByHash": { const r = endpoint.blockByHash(params[0]); return ok(r.value && !r.value.orphaned ? block(r.value) : null); }
       case "eth_getBalance": return fromAnswer(endpoint.nativeBalance(String(params[0]).toLowerCase(), numberOf(params[1])), hex);
       case "eth_getTransactionCount": return fromAnswer(endpoint.nonce(String(params[0]).toLowerCase(), numberOf(params[1])), hex);
+      case "eth_getTransactionByHash": case "eth_getTransactionReceipt": {
+        const receipt = method === "eth_getTransactionReceipt", r = endpoint.transaction(String(params[0]).toLowerCase(), receipt ? "receipts" : "transactions");
+        return r.missing ? ok(null) : fromAnswer(r, receipt ? rpcReceipt : rpcTransaction);
+      }
       case "eth_getCode": return fromAnswer(endpoint.code(String(params[0]).toLowerCase(), numberOf(params[1])));
       case "eth_getStorageAt": return fromAnswer(endpoint.storage(String(params[0]).toLowerCase(), String(params[1]).toLowerCase(), numberOf(params[2])));
       case "eth_call": {

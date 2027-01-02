@@ -110,6 +110,7 @@ try {
         finalized: { number: finalized, hash: chain.blockByNumber(finalized).hash },
         block: { number: 5, hash: b5.hash, parentHash: b5.parentHash },
         account: { address: A, balanceAtBlock: tb.value, nonceAtBlock: tn.value, atBlock: 5 },
+        transaction: { hash: chain.transactions(2)[0].hash, block: 2, index: 0, logs: 1 },
         logs: { fromBlock: 1, toBlock: finalized, count: tl.ok ? tl.value.length : -1 },
       },
     });
@@ -127,7 +128,8 @@ try {
     const { adapter, control } = make(srv, { transport: spy, readClass: "interactive" });
     await control.probeCapabilities();
     for (const op of Object.keys(iface.OPERATIONS)) {
-      const req = op === "getHead" ? { tag: "latest" } : op === "getLogs" ? { fromBlock: 1, toBlock: 3 } : op === "getBlock" ? { block: 3 }
+      const req = op === "getHead" ? { tag: "latest" } : op === "getLogs" ? { fromBlock: 1, toBlock: 3 } : op === "getBlock" || op === "getBlockTransactions" ? { block: 3 }
+        : op === "getTransaction" || op === "getReceipt" ? { hash: chain.transactions(3)[0].hash }
         : op === "callAt" ? { to: token || A, data: "0x18160ddd", block: 3 } : { address: A, block: 3 };
       await adapter[op](req);
     }
@@ -386,7 +388,7 @@ try {
     for (const op of Object.keys(iface.OPERATIONS)) {
       const { srv, ep } = await shimFor({ id: "gate-" + op, wrongNetwork: true }), { adapter } = make(srv, { readClass: "interactive" });
       if (!adapter.supports(op)) continue;
-      const r = await adapter[op](op === "getLogs" ? { fromBlock: 1, toBlock: 3 } : { tag: "latest", address: A, to: token, data: "0x18160ddd", slot: "0x" + "0".repeat(64), block: 3 });
+      const r = await adapter[op](op === "getLogs" ? { fromBlock: 1, toBlock: 3 } : { tag: "latest", address: A, to: token, data: "0x18160ddd", slot: "0x" + "0".repeat(64), hash: chain.transactions(3)[0].hash, block: 3 });
       if (r.ok || r.error.code !== "wrong_network" || Object.keys(ep.stats.byOp).some((k) => !["identity", "block"].includes(k)) || ep.stats.requests !== 2) open.push([op, r, ep.stats]);
     }
     check("every operation checks the network first: on a wrong one only the two identity calls are sent", open.length === 0, open);
@@ -449,7 +451,7 @@ try {
     const MAX = (1n << 256n) - 1n;
     for (const [given, amount] of [["0x0", "0"], ["0x1", "1"], ["0xAb", "171"], [x(MAX), String(MAX)]]) {
       const n = node({ recent: given, old: given }), p = await probe(n), r = await read(n, 5);
-      check(`balance ${given.slice(0, 12)}: archive verified, and the amount is exact`, p.capabilities.archive && p.capabilities.earliest_block === 1 && !p.missing.length && n.control.state === "verified" && r.ok && r.value === amount, { p, r });
+      check(`balance ${given.slice(0, 12)}: archive verified, and the amount is exact`, p.capabilities.archive && p.capabilities.archive_probe_block === 1 && !p.missing.length && n.control.state === "verified" && r.ok && r.value === amount, { p, r });
     }
     for (const given of [null, "0x", "", "0", 0, 5, true, {}, [], "0xzz", "1", "0x01", "0x00", "-0x1", "0x1 ", "0x1" + "0".repeat(64)]) {
       const label = JSON.stringify(given).slice(0, 14);
@@ -457,7 +459,7 @@ try {
       const [pb, po, pr] = [await probe(both), await probe(old), await probe(recent)];
       const r = await read(both, 5);
       check(`balance ${label}: malformed, never an amount`, !r.ok && r.error.code === "malformed" && !("value" in r), r);
-      check(`balance ${label}: no state and no archive is verified`, [pb, pr].every((p) => p.capabilities.state_at_block === false) && [pb, po, pr].every((p) => p.capabilities.archive === false && p.capabilities.earliest_block === null && p.missing.join() === "archive")
+      check(`balance ${label}: no state and no archive is verified`, [pb, pr].every((p) => p.capabilities.state_at_block === false) && [pb, po, pr].every((p) => p.capabilities.archive === false && p.capabilities.archive_probe_block === null && p.missing.join() === "archive")
         && [both, old, recent].every((n) => n.control.state === "capability-missing" && row(n, "archive").state !== "verified" && row(n, "archive").verified_at === null), [pb, po, pr]);
       check(`balance ${label} at an old block only: recent state stays verified, and the row says the archive check failed`, po.capabilities.state_at_block === true && row(old, "state_at_block").state === "verified" && row(old, "archive").state === "failed_verification" && (await read(old, 12)).ok, old.control.capabilityRows());
     }

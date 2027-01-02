@@ -143,6 +143,7 @@ try {
         finalized: { number: chainX.finalizedNumber, hash: chainX.blockByNumber(chainX.finalizedNumber).hash },
         block: { number: 5, hash: b5.hash, parentHash: b5.parentHash },
         account: { address: A, balanceAtBlock: tb.value, nonceAtBlock: tn.value, atBlock: 5 },
+        transaction: { hash: chainX.transactions(2)[0].hash, block: 2, index: 0, logs: 1 },
         logs: { fromBlock: 1, toBlock: chainX.finalizedNumber, count: tl.value.length },
       },
     });
@@ -152,7 +153,8 @@ try {
 
     const F = chainX.finalizedNumber;
     const reqs = [["getHead", { tag: "finalized" }], ["getBlock", { block: F }], ["getBalanceAt", { address: A, block: F }], ["getNonceAt", { address: A, block: F }],
-      ["callAt", { to: chainX.token.address, data: "0x70a08231" + C.slice(2).padStart(64, "0"), block: F }], ["getLogs", { fromBlock: 0, toBlock: F }]];
+      ["callAt", { to: chainX.token.address, data: "0x70a08231" + C.slice(2).padStart(64, "0"), block: F }], ["getLogs", { fromBlock: 0, toBlock: F }],
+      ["getBlockTransactions", { block: 2 }], ["getTransaction", { hash: chainX.transactions(3)[0].hash }], ["getReceipt", { hash: chainX.transactions(4)[0].hash }]];
     let eq = 0;
     for (const [op, req] of reqs) {
       const [c, s] = [await adapterX[op](req), await truth[op](req)];

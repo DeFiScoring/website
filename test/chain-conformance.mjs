@@ -13,6 +13,7 @@
 //     block: { number, hash, parentHash, byHash?: false },
 //     account?: { address, balanceAtBlock: "<decimal>", nonceAtBlock: <int>, atBlock: <number> },
 //     contract?: { address, code, slot, word, emptyAddress, atBlock },
+//     transaction?: { hash, block, index, logs: <count> },
 //     logs?: { fromBlock, toBlock, count } }
 // `failing` (optional) is the same adapter over a transport that fails every
 // call; it must produce closed-set errors, never a value.
@@ -72,6 +73,21 @@ export async function runConformance({ name, adapter, fixture, failing = null })
     const word = await adapter.getStorageAt({ address: c.address, slot: c.slot, block: c.atBlock });
     check("getStorageAt returns the whole word pinned to the requested block", pinned(word) && word.value === c.word && word.block.number === c.atBlock, word);
   }
+  if (fixture.transaction) {
+    const t = fixture.transaction;
+    const body = await adapter.getBlockTransactions({ block: t.block });
+    check("getBlockTransactions lists the transaction at its place", pinned(body) && body.block.number === t.block && body.value[t.index] === t.hash, body);
+    const [tx, rc] = [await adapter.getTransaction({ hash: t.hash }), await adapter.getReceipt({ hash: t.hash })];
+    for (const [op, r, field] of [["getTransaction", tx, "hash"], ["getReceipt", rc, "transactionHash"]]) {
+      check(`${op} is pinned to the block that has the transaction, and keeps the source's record apart`,
+        pinned(r) && r.block.number === t.block && r.value[field] === t.hash && r.value.transactionIndex === t.index && r.value.blockHash === r.block.hash && typeof r.value.raw === "object", r);
+    }
+    check("getReceipt has every event of the transaction", rc.ok && rc.value.logs.length === t.logs, rc);
+    for (const op of ["getTransaction", "getReceipt"]) {
+      const none = await adapter[op]({ hash: "0x" + "de".repeat(32) });
+      check(`${op} of an unknown transaction → unavailable, not an absence`, !none.ok && none.error.code === "unavailable" && !("value" in none), none);
+    }
+  }
   if (fixture.logs) {
     const logs = await adapter.getLogs({ fromBlock: fixture.logs.fromBlock, toBlock: fixture.logs.toBlock });
     check("getLogs returns pinned logs with block identity", pinned(logs) && logs.value.length === fixture.logs.count, logs);
@@ -87,7 +103,7 @@ export async function runConformance({ name, adapter, fixture, failing = null })
   for (const op of Object.keys(OPERATIONS)) {
     if (adapter.supports(op)) continue;
     const req = op === "getHead" ? { tag: "latest" } : op === "getLogs" ? { fromBlock: 0, toBlock: 0 }
-      : { address: "x", to: "x", data: "", slot: "0", block: 0 };
+      : { address: "x", to: "x", data: "", slot: "0", hash: "x", block: 0 };
     const r = await adapter[op](req);
     check(`${op} (not implemented) → unsupported`, !r.ok && r.error.code === "unsupported" && !("value" in r), r);
   }

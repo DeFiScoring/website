@@ -111,6 +111,16 @@
       "mainnet_evidence": null
     },
     {
+      "method": "eth_getTransactionByHash",
+      "use": "transaction lookup (#1874)",
+      "expected": "not_needed_by_pilot",
+      "fixture": "untested",
+      "test": "unverified",
+      "test_evidence": null,
+      "mainnet": "unverified",
+      "mainnet_evidence": null
+    },
+    {
       "method": "eth_getTransactionReceipt",
       "use": "receipt joins",
       "expected": "required",

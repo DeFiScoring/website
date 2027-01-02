@@ -10,6 +10,7 @@
 // (utxo) profile `callAt`, `getNonceAt` and `getLogs` are absent, so the
 // interface answers `unsupported` for them rather than an empty value.
 import { SimNodeError } from "./endpoints.mjs";
+import { rpcTransaction, rpcReceipt, logTopics, logData } from "./rpc-records.mjs";
 
 const SELECTORS = { "0x70a08231": "balanceOf", "0x18160ddd": "totalSupply", "0x313ce567": "decimals" };
 const word = (v) => "0x" + BigInt(v).toString(16).padStart(64, "0");
@@ -86,6 +87,20 @@ export function simOperations(endpoint, { expected, timeoutMs = 5000, ChainError
     },
   };
   if (evm) {
+    ops.getBlockTransactions = async (req) => run(() => {
+      const b = blockOf(req);
+      return { value: answer(endpoint.body(b.number)), block: pin(b), finality: "at_block" };
+    });
+    // The typed fields come from the simulated chain itself, not from the RPC text in `raw`.
+    const mined = (kind, view) => async (req) => run(() => {
+      const t = answer(endpoint.transaction(String(req.hash).toLowerCase(), kind)), at = { blockNumber: t.blockNumber, blockHash: t.blockHash, transactionIndex: t.transactionIndex };
+      return { value: view(t, at), block: { number: t.blockNumber, hash: t.blockHash }, finality: "at_block" };
+    });
+    ops.getTransaction = mined("transactions", (t, at) => ({ hash: t.hash, ...at, from: t.from, to: t.to, value: t.value, nonce: t.nonce, gasLimit: t.gasLimit, input: t.input, raw: rpcTransaction(t) }));
+    ops.getReceipt = mined("receipts", (t, at) => ({
+      transactionHash: t.hash, ...at, from: t.from, to: t.to, contractAddress: t.contractAddress, status: "success", gasUsed: t.gasUsed, cumulativeGasUsed: t.cumulativeGasUsed, effectiveGasPrice: "1500000000",
+      logs: t.logs.map((l) => ({ blockNumber: t.blockNumber, blockHash: t.blockHash, logIndex: l.logIndex, address: l.address, topics: logTopics(l), data: logData(l) })), raw: rpcReceipt(t),
+    }));
     ops.getNonceAt = async (req) => run(() => {
       const b = blockOf(req);
       return { value: Number(answer(endpoint.nonce(req.address, b.number))), block: pin(b), finality: "at_block" };

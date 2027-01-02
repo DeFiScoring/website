@@ -37,7 +37,9 @@ in the table is refused with `invalid_transition`. For example, registered → c
    not the registrant, `traffic.allocate`, and step-up whenever the routing class is enforced.
 3. **Verification** checks identity against the chain's expected network id and genesis hash, then probes each
    declared capability through the adapter: latest/finalized head, `state_at_block` balance at the finalized block,
-   `archive` at the declared earliest block, and a small `logs` range. Indexer capabilities have no read-only probe
+   `archive` at the declared earliest block, and a small `logs` range.
+   A declared first block, for `archive` or `logs`, also needs this endpoint's own [history check](history-coverage.md)
+   without a hole from that block to the final one (#1874). Indexer capabilities have no read-only probe
    yet and are never marked verified. A pass needs correct identity and at least one verified capability. Every
    capability's verdict is recorded, and a failed capability never becomes routable.
 4. **Shadow** sends the same read-only requests to the candidate and the reference at finalized blocks, comparing

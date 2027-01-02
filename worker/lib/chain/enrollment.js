@@ -34,6 +34,7 @@ import { authorize, RETIRE_PERMISSION } from "../permissions.js";
 import { buildAuditRow, commitAudited, requireReason } from "../audit.js";
 import { checkStepUp } from "../step-up.js";
 import { secretDeletePlan } from "./credentials.js";
+import { reachesBack } from "./coverage.js";
 
 export const WORKFLOW_STATES = Object.freeze([
   "registered", "verifying", "verification_failed", "shadow", "canary", "serving", "quarantined", "retired",
@@ -236,8 +237,14 @@ export async function startVerification(env, auth, endpointId, { reason, request
   return commitTransition(env, { auth, ctx, kind: "start_verification", toState: "verifying", toBps: 0, reason, stepUp: su, request, now });
 }
 
-/** Probe each declared capability through the adapter; returns per-capability results. */
-export async function probe(adapter, { chain, capabilities }) {
+/**
+ * Probe each declared capability through the adapter; returns per-capability
+ * results. A declared first block is a claim about every block after it, and
+ * one old read cannot show that (#1874): it needs `coverage`, this endpoint's
+ * own result from coverage.js, without a hole from that block to the end of a
+ * range that was recent when it was checked.
+ */
+export async function probe(adapter, { chain, capabilities, coverage = null, now = Date.now() }) {
   const results = { identity: null, capabilities: {} };
   const call = async (op, req) => {
     if (!adapter || typeof adapter[op] !== "function") return { ok: false, error: { code: "unsupported" } };
@@ -258,6 +265,7 @@ export async function probe(adapter, { chain, capabilities }) {
   const latest = await call("getHead", { tag: "latest" });
   const finalized = await call("getHead", { tag: "finalized" });
   const fin = finalized.ok ? finalized.value.number : null;
+  const since = (method, block) => (fin == null ? { ok: false, reason: "no_finalized_block" } : !coverage || coverage.endpoint_id !== adapter.id ? { ok: false, reason: "not_checked" } : reachesBack(coverage, method, Number(block), now));
   results.head = latest.ok ? latest.value : null;
   for (const c of capabilities) {
     let r;
@@ -275,13 +283,15 @@ export async function probe(adapter, { chain, capabilities }) {
       case "archive": {
         if (c.earliest_block == null) { r = { ok: false, code: "earliest_block_undeclared" }; break; }
         const b = await call("getBalanceAt", { address: PROBE_ADDRESS, block: Number(c.earliest_block) });
-        r = b.ok ? { ok: true, block: b.block || null } : { ok: false, code: b.error.code };
+        const c1 = since("state", c.earliest_block);
+        r = !b.ok ? { ok: false, code: b.error.code } : c1.ok ? { ok: true, block: b.block || null } : { ok: false, code: "coverage:" + c1.reason };
         break;
       }
       case "logs": {
         const to = fin ?? 0, from = Math.max(0, to - Math.min(10, Number(c.max_log_range || 10) - 1));
         const l = await call("getLogs", { fromBlock: from, toBlock: to, address: PROBE_ADDRESS });
         r = l.ok && Array.isArray(l.value) ? { ok: true } : { ok: false, code: l.ok ? "malformed" : l.error.code };
+        if (r.ok && c.earliest_block != null) { const c1 = since("logs", c.earliest_block); if (!c1.ok) r = { ok: false, code: "coverage:" + c1.reason }; }
         break;
       }
       default:
@@ -300,13 +310,13 @@ export async function probe(adapter, { chain, capabilities }) {
  * expected network id and genesis hash. At least one declared capability must
  * verify for a pass, and every capability's state is recorded.
  */
-export async function recordVerification(env, auth, endpointId, adapter, { reason = "verification", request, now = Date.now(), stepUpGrant } = {}) {
+export async function recordVerification(env, auth, endpointId, adapter, { reason = "verification", request, now = Date.now(), stepUpGrant, coverage = null } = {}) {
   const db = env.HEALTH_DB;
   const ctx = await load(db, endpointId);
   authorizeOp(auth, "verification_passed", endpointId);
   requireFrom(ctx, "verification_passed");
   const su = await stepUpFor(env, auth, "registry.endpoint.update", endpointId, { kind: "record_verification" }, stepUpGrant, now);
-  const res = await probe(adapter, ctx);
+  const res = await probe(adapter, { ...ctx, coverage, now });
   const verified = Object.entries(res.capabilities).filter(([, r]) => r.ok).map(([k]) => k);
   const passed = res.identity.ok && verified.length > 0;
   const vid = newId();
