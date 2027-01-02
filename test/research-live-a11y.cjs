@@ -18,7 +18,7 @@ const T = H.counter();
 const ok = T.check;
 const VPS = [{ name: "320px", width: 320, height: 640 }, { name: "390px", width: 390, height: 844 }, { name: "768px", width: 768, height: 1024 },
   { name: "1280px", width: 1280, height: 900 }, { name: "200% zoom", width: 640, height: 400 }];
-let world, answer, past, reissued, gone, off;
+let world, answer, past, reissued, gone, off, lagging;
 
 // over(url) may return { status, body } or "abort"; anything else is the real handler.
 async function open(browser, base, vp, url, { over = () => null, cleared = true } = {}) {
@@ -233,6 +233,23 @@ async function states(browser, base, vp) {
   await sound(o, vp, "asset, licence-withheld");
   await o.ctx.close();
 
+  // Every node behind (#215): the value rests on supply read from a chain, and that reading is three days old.
+  for (const [days, stale] of [[3, true], [1, false]]) {
+    const at = lagging.readAt + days * 86400000, over = async (u) => { const r = await answer({ ...lagging, now: at }, u.pathname + u.search); return { status: r.status, body: await r.text() }; };
+    o = await open(browser, base, vp, "/research/asset/?id=" + lagging.ranked, { over });
+    const note = await o.page.$("[data-stale-block]"), words = note ? await note.innerText() : "", t = await text(o.page);
+    if (stale) {
+      ok(`${vp.name} asset, chain data out of date: marked stale with the block and its time, and the value stays`, /Stale/i.test(t) && /block 77\b/.test(words) && words.includes(new Date(lagging.readAt).toISOString().slice(0, 16).replace("T", " ") + " UTC") && /\$12,500/.test(t), { words, t: t.slice(0, 600) });
+      ok(`${vp.name} asset, chain data out of date: the note is inside the screen`, await note?.evaluate((e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.left >= 0 && r.right <= document.documentElement.clientWidth; }));
+    } else ok(`${vp.name} asset, chain data caught up: no stale marker, the same value`, !note && !(await o.page.$('#ra-body [data-state="stale"]')) && /\$12,500/.test(t), t.slice(0, 600));
+    await sound(o, vp, stale ? "asset, chain data stale" : "asset, chain data current");
+    if (process.env.SHOT && ["390px", "1280px"].includes(vp.name)) await o.page.screenshot({ path: `${process.env.SHOT}/${stale ? "stale" : "current"}-${vp.width}.png` });
+    await o.ctx.close();
+    o = await open(browser, base, vp, "/research/", { over });
+    ok(`${vp.name} index: the row of that asset ${stale ? "is marked stale" : "has no stale mark"}`, Boolean(await o.page.$('#rs-results [data-state="stale"]')) === stale, (await text(o.page)).slice(0, 600));
+    await o.ctx.close();
+  }
+
   for (const [name, url, re] of [["retired asset", "/research/asset/?id=" + world.tomb, /identifier is retired/], ["unknown asset", "/research/asset/?id=ast_00000000000000000000000000", /is recorded|No asset/]]) {
     o = await open(browser, base, vp, url);
     ok(`${vp.name} ${name}: explained`, re.test(await text(o.page)), (await text(o.page)).slice(0, 300));
@@ -434,6 +451,9 @@ async function compare(browser, base, vp) {
   world = await L.buildLiveWorld(); answer = L.answer;
   reissued = await L.buildEndedWorld({ reissue: true }); gone = await L.buildEndedWorld({ reissue: false });
   off = await L.buildLiveWorld(); L.withdrawModel(off, off.rated);
+  const C = await import("./lib/chain-supply-world.mjs"), V = await import("./lib/v1-world.mjs");
+  lagging = { ...(await V.buildV1World()), readAt: V.T + 10 * 86400000 };
+  await C.publishChainSupply(lagging.db, { id: lagging.ranked, supply: "5000000000", decimals: 6, chain: "eip155:1", block: { number: 77, hash: "0x" + "ab".repeat(32), time: lagging.readAt } });
   const P = await import("./lib/timeline-world.mjs");
   past = { ...(await P.buildTimelineWorld()), now: P.NOW };
   const { assertLabel } = await import("../worker/lib/classification.js");

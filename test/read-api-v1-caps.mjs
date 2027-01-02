@@ -838,6 +838,34 @@ for (const anon of [false, true]) { // The second time with a row (D) whose valu
   check("a label recorded after publication does not change a snapshot-addressed page", before.body.data.length === 0 && before.text === after.text && before.headers.get("etag") === after.headers.get("etag"), after.body.data);
 }
 
+// ---- supply read from a chain says how old it is (#215, #209) ----
+{
+  const { buildV1World, T: WT } = await import("./lib/v1-world.mjs");
+  const { publishChainSupply } = await import("./lib/chain-supply-world.mjs");
+  const w = await buildV1World(), DAY = 86_400_000, read = WT + 10 * DAY, url = `/api/v1/assets/${w.ranked}/capitalization`;
+  const before = await get(w.db, url, { now: read });
+  check("supply not read from a chain: no marker, as before", before.body.status === "populated" && !("supply_freshness" in before.body.data), before.body.data.supply_freshness);
+  const pub = await publishChainSupply(w.db, { id: w.ranked, supply: "5000000000", decimals: 6, chain: "eip155:1", block: { number: 77, hash: "0x" + "ab".repeat(32), time: read } });
+  const at = (t, u = url, o = {}) => get(w.db, u, { now: read + t, ...o }), edge = await at(2 * DAY), over = await at(2 * DAY + 1), old = await at(30 * DAY);
+  const mark = over.body.data.supply_freshness;
+  check("exactly at the budget of two days: current; one millisecond later: stale", edge.body.data.supply_freshness.status === "current" && edge.body.status === "populated" && mark.status === "stale" && over.body.status === "stale", [edge.body.data.supply_freshness, mark]);
+  check("the marker names the block, the chain, the block's time and that the budget is provisional", mark.block === "77/0x" + "ab".repeat(32) && mark.chain === "eip155:1" && mark.block_time === new Date(read).toISOString() && mark.budget === "provisional" && mark.stale_after_seconds === 172800, mark);
+  check("a much older reading is still stale, with the published value", old.body.data.supply_freshness.status === "stale" && old.body.data.circulating_market_cap.value === edge.body.data.circulating_market_cap.value && Number(old.body.data.circulating_market_cap.value) === 12500, old.body.data.circulating_market_cap);
+  check("the marker changes the ETag, and a stale answer is not confirmed by the earlier one", edge.headers.get("etag") !== over.headers.get("etag") && (await at(2 * DAY + 1, url, { headers: { "if-none-match": edge.headers.get("etag") } })).status === 200);
+  for (const q of [`?snapshot=${encodeURIComponent(pub.snapshot_id)}`, `?as_of=${new Date(pub.at + 1000).toISOString()}&known_at=${new Date(pub.at + 1000).toISOString()}`, `?as_of=${new Date(pub.at + 1000).toISOString()}`]) {
+    const a = await at(DAY, url + q), b = await at(20 * DAY, url + q);
+    check(`a read of the past (${q.slice(0, 9)}…) has no marker`, a.status === 200 && !("supply_freshness" in a.body.data) && !("supply_freshness" in b.body.data) && b.body.status === "populated" && (q.startsWith("?as_of") && !q.includes("known_at") ? true : a.text === b.text), b.body.data.supply_freshness);
+  }
+  const rank = (await at(3 * DAY, "/api/v1/rankings/fungible")).body, pinned = (await at(3 * DAY, `/api/v1/rankings/fungible?snapshot=${encodeURIComponent(pub.snapshot_id)}`)).body;
+  check("the ranking row carries the same marker on a current read, and none on a pinned one", rank.data[0].supply_freshness?.status === "stale" && !("supply_freshness" in pinned.data[0]), rank.data[0]);
+  const held = (await at(3 * DAY, url, { withheldFields: ["supply"] })).body;
+  check("a value withheld under a licence is not served as a stale value", held.data.circulating_market_cap.value === null || held.data.supply.value === null, held.data);
+  const capHeld = (await at(3 * DAY, url, { withheldFields: ["circulating_market_cap"] })).body;
+  check("with the value withheld the answer as a whole is not stale; the reading's age is still told", capHeld.data.circulating_market_cap.value === null && capHeld.status === "populated" && capHeld.data.supply_freshness.status === "stale", capHeld);
+  const future = (await at(3 * DAY, url + "?as_of=2099-01-01T00:00:00Z")).body;
+  check("a date in the future is a current read and has the marker", future.data.supply_freshness?.status === "stale", future.data.supply_freshness);
+}
+
 const failed = results.filter((r) => !r.ok);
 console.log(`\n${results.length - failed.length}/${results.length} passed`);
 process.exit(failed.length ? 1 : 0);
