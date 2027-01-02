@@ -34,6 +34,7 @@
   {"table":"observation_dead_letters","statements":1,"reason":"To fix: the statement reads or groups the whole table and has no limit.","issue":"#1732"},
   {"table":"observations","statements":4,"reason":"To fix: the statement reads or groups the whole table and has no limit. One of them checks supersedes_id, which has no index.","issue":"#1732"},
   {"table":"owner_bootstrap","statements":2,"reason":"Accepted: rows come from releases, scheduled jobs or administrators, not from customer use.","issue":"#1732"},
+  {"table":"pit_snapshot_inputs","statements":1,"reason":"Accepted: the insert that adds an observation. SQLite plans a scan for its foreign key and skips it while no key is broken.","issue":"#1732"},
   {"table":"portfolio_import_runs","statements":4,"reason":"Not visible here: a condition is written at run time, so this check cannot see which index it uses. To fix: no index on source_id.","issue":"#1732"},
   {"table":"portfolio_lookthrough_runs","statements":2,"reason":"Not visible here: a condition is written at run time, so this check cannot see which index it uses.","issue":"#1732"},
   {"table":"portfolio_membership_events","statements":1,"reason":"Not visible here: a condition is written at run time, so this check cannot see which index it uses.","issue":"#1732"},

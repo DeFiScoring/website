@@ -672,10 +672,10 @@
   {
    "slot": "0079",
    "file": "0079_pit_archive.sql",
-   "status": "planned",
+   "status": "main",
    "owner_issue": 245,
-   "pr": 1585,
-   "note": "requested by DFS-20261224-S05 on #200 (issuecomment-8031558012); point-in-time input archive; its publication gate does nothing until pit_archive_opening holds its row"
+   "note": "requested by DFS-20261224-S05 on #200 (issuecomment-8031558012); point-in-time input archive; its publication gate does nothing until pit_archive_opening holds its row",
+   "sha256": "936db3e017ed193cdd324e9045c02e3bfee6d77241ed10b118ff90edf9974a7d"
   },
   {
    "slot": "0080",
@@ -696,10 +696,10 @@
   {
    "slot": "0082",
    "file": "0082_validation_role_guard.sql",
-   "status": "planned",
+   "status": "main",
    "owner_issue": 185,
-   "pr": 1585,
-   "note": "requested by DFS-20261224-S05 on #200; trigger only: model_validations (0065) refuses an author or validator that is not a role name, as 0078 does for the other model decision tables"
+   "note": "requested by DFS-20261224-S05 on #200; trigger only: model_validations (0065) refuses an author or validator that is not a role name, as 0078 does for the other model decision tables",
+   "sha256": "2128ec3fca8c9c4240ff386abb4e2a6bffe4ed90e0b01765591af5ee6d4063dc"
   },
   {
    "slot": "0083",
@@ -1846,6 +1846,24 @@
    "name": "scenario_runs",
    "owner_issue": 231,
    "migration": "0066",
+   "status": "implemented"
+  },
+  {
+   "name": "pit_archive_entries",
+   "owner_issue": 245,
+   "migration": "0079",
+   "status": "implemented"
+  },
+  {
+   "name": "pit_snapshot_inputs",
+   "owner_issue": 245,
+   "migration": "0079",
+   "status": "implemented"
+  },
+  {
+   "name": "pit_archive_opening",
+   "owner_issue": 245,
+   "migration": "0079",
    "status": "implemented"
   },
   {

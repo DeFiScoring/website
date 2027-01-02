@@ -10,3 +10,5 @@
   Cohort growth is refused, by named constraint, without measured headroom.
   Cost per asset is reported before and after an expansion.
 - Synthetic figures only: no objective has a number yet.
+- Migration 0079 adds an append-only store for the inputs behind published risk snapshots. Sources whose terms forbid storage keep a hash only.
+- Once the owner opens the archive, a snapshot becomes current only when every input is archived. Until then nothing changes.

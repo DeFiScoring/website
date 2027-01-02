@@ -1,6 +1,6 @@
 # Point-in-time input archive: record format and as-of rules (`pit-archive/1`)
 
-Owner: #245 (fixture format and as-of acceptance, session 10). Storage engine, tables and retention wiring belong to #114. Identifier shape and lifecycle states belong to #110 / #149 / #152. Status words belong to #119.
+Owner: #245 (fixture format and as-of acceptance, session 10). The D1 store is in §10; raw evidence objects belong to #114. Identifier shape and lifecycle states belong to #110 / #149 / #152. Status words belong to #119.
 Reference implementation: `validation/lib/pit-archive.js` (pure, offline). Acceptance suite: `test/validation-archive.mjs`.
 Fixture: `validation/fixtures/pit-archive/generate.mjs` (synthetic). A readable sample is in `example.jsonl`.
 
@@ -129,7 +129,30 @@ Covered by `test/validation-archive.mjs`, against the format and the fixture:
 - Hash-only licence.
 - No wallet field.
 
-Remaining for the storage owner:
-- D1/R2 tables.
-- The retention-job before/after count test.
-- Publishing the real first archive date.
+Covered by `test/pit-archive-store.mjs`, against the D1 store (§10):
+- The replay export from storage is byte-identical to the reference.
+- 100% of a published snapshot's inputs resolve to an entry by hash.
+- The real retention job leaves every entry in place, and the tables have no wallet column.
+
+Remaining:
+- Migration 0079 in production, and the owner's opening of the archive.
+- Publishing the real first archive date. It needs a licensed source (#195).
+- Collectors that write membership and outage entries (#182).
+
+## 10. D1 store
+
+Tables: `migrations/0079_pit_archive.sql`. Library: `worker/lib/pit-archive-store.js`.
+
+| Table | Holds |
+|---|---|
+| `pit_archive_entries` | Admitted entries, one row per entry and ingestion time. `version` and `supersedes` are derived when the archive is read. |
+| `pit_snapshot_inputs` | Which entry each input observation of a snapshot is. |
+| `pit_archive_opening` | One row, recorded once, with the role and the reason. |
+
+- **Before the opening** nothing is enforced. A publication may archive its inputs, but does not have to.
+- **After the opening** a publication run must pass `archive`. The entries, the links and the snapshot are written in one batch. If an input cannot be archived, the run is recorded as `failed` and the last complete snapshot stays current.
+- **The database enforces it too:** a snapshot cannot become current while any of its inputs lacks a link, whoever writes the row. A link must name an entry with the same subject, source, dataset, times and value as the observation.
+- **Rollback:** a snapshot published without an archive cannot become current again after the opening. Open the archive before the first real publication.
+- **Statuses:** the lineage statuses `insufficient` and `unpriced` are stored as `unavailable`, with the reason `collector_<status>`.
+- **Limit:** for a hash-only source the database cannot compare the value, because it is not stored.
+- `archiveStatus()` returns the first archive date, or null while nothing is stored.

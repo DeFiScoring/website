@@ -1,6 +1,6 @@
 /* Model decisions name a role, never a person (#185).
  *
- * migrations/0078 makes the database apply the library's rule. For every role
+ * migrations/0078 and 0082 make the database apply the library's rule. For every role
  * column of the model decision tables: without the guard a personal value is
  * stored (control); with it the write is refused, and a role is accepted. The
  * database and assertRole() must agree on every sample. */
@@ -19,10 +19,12 @@ const SAMPLES = ["model_owner", "migration", "a", "r2_reviewer", "x".repeat(48),
 const TABLE = /^(model_|class_gate_|risk_override)/;
 
 const db = new D1(path.join(root, "migrations")).db;
-const sql = readFileSync(path.join(root, "migrations/0078_role_name_guards.sql"), "utf8");
-check("0078 only adds triggers", !/\b(ALTER|DROP|CREATE TABLE|DELETE FROM|UPDATE \w+ SET|INSERT INTO)\b/.test(sql.replace(/^--.*$/gm, "")));
+for (const file of ["0078_role_name_guards.sql", "0082_validation_role_guard.sql"]) {
+  const sql = readFileSync(path.join(root, "migrations", file), "utf8");
+  check(`${file.slice(0, 4)} only adds triggers`, !/\b(ALTER|DROP|CREATE TABLE|DELETE FROM|UPDATE \w+ SET|INSERT INTO)\b/.test(sql.replace(/^--.*$/gm, "")));
+}
 
-// Placeholder rows: value rules and other triggers are off, so only 0078 is tested.
+// Placeholder rows: value rules and other triggers are off, so only the role guard is tested.
 db.exec("PRAGMA foreign_keys=OFF; PRAGMA ignore_check_constraints=ON");
 const tables = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all().map((t) => t.name).filter((t) => TABLE.test(t));
 let columns = 0;
@@ -51,7 +53,7 @@ for (const table of tables) {
     db.exec(`DROP TRIGGER ${table}_role_name`);
   }
 }
-check("every role column of the model decision tables was tested", columns === 14, columns);
+check("every role column of the model decision tables was tested", columns === 16, columns);
 
 const passed = results.filter(Boolean).length;
 console.log(`\n${passed}/${results.length} passed`);
