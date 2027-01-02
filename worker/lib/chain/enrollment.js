@@ -34,7 +34,7 @@ import { authorize, RETIRE_PERMISSION } from "../permissions.js";
 import { buildAuditRow, commitAudited, requireReason } from "../audit.js";
 import { checkStepUp } from "../step-up.js";
 import { secretDeletePlan } from "./credentials.js";
-import { covers } from "./coverage.js";
+import { reachesBack } from "./coverage.js";
 
 export const WORKFLOW_STATES = Object.freeze([
   "registered", "verifying", "verification_failed", "shadow", "canary", "serving", "quarantined", "retired",
@@ -241,7 +241,8 @@ export async function startVerification(env, auth, endpointId, { reason, request
  * Probe each declared capability through the adapter; returns per-capability
  * results. A declared first block is a claim about every block after it, and
  * one old read cannot show that (#1874): it needs `coverage`, this endpoint's
- * own result from coverage.js, without a hole from that block to the final one.
+ * own result from coverage.js, without a hole from that block to the end of a
+ * range that was recent when it was checked.
  */
 export async function probe(adapter, { chain, capabilities, coverage = null, now = Date.now() }) {
   const results = { identity: null, capabilities: {} };
@@ -264,7 +265,7 @@ export async function probe(adapter, { chain, capabilities, coverage = null, now
   const latest = await call("getHead", { tag: "latest" });
   const finalized = await call("getHead", { tag: "finalized" });
   const fin = finalized.ok ? finalized.value.number : null;
-  const since = (method, block) => (fin == null ? { ok: false, reason: "no_finalized_block" } : !coverage || coverage.endpoint_id !== adapter.id ? { ok: false, reason: "not_checked" } : covers(coverage, method, Number(block), fin, now));
+  const since = (method, block) => (fin == null ? { ok: false, reason: "no_finalized_block" } : !coverage || coverage.endpoint_id !== adapter.id ? { ok: false, reason: "not_checked" } : reachesBack(coverage, method, Number(block), now));
   results.head = latest.ok ? latest.value : null;
   for (const c of capabilities) {
     let r;

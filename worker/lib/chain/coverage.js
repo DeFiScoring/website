@@ -59,7 +59,8 @@ function problemOf(v, endpointId, { from, to }) {
  *   vectors  [{ method, op, block, hash, request, expect, evidence: { source, locator } }]
  *   range    { from, to }: the claimed first block and a recent final block
  *   epochs   blocks where a format or the storage changes; the two sides, e-1 and e, are checked apart
- * Returns { endpoint_id, range, checked_at, expires_at, methods: { <method>: { state, intervals, holes, points } } }.
+ * Returns { endpoint_id, range, max_gap, finalized, checked_at, expires_at, methods: { <method>: { state, intervals, holes, points } } }.
+ * `finalized` is the endpoint's final block at the time of the check, or null when it gave none.
  * state: qualified (the whole range) | partial | none | mismatch | not_checked.
  */
 export async function checkCoverage({ adapter, vectors, range, epochs = [], maxGap, ttlMs, now }) {
@@ -70,6 +71,7 @@ export async function checkCoverage({ adapter, vectors, range, epochs = [], maxG
   if (!epochs.every(isNo)) throw new TypeError("checkCoverage: epochs");
   for (const [i, v] of vectors.entries()) { const p = problemOf(v, adapter.id, range); if (p) throw new TypeError(`checkCoverage: vector ${i}: ${p}`); }
 
+  const head = await adapter.getHead({ tag: "finalized" });
   const methods = {};
   for (const method of Object.keys(COVERAGE_METHODS)) {
     const points = new Map();   // block → { block, hash, result, evidence }; a block passes when all its vectors do
@@ -81,7 +83,7 @@ export async function checkCoverage({ adapter, vectors, range, epochs = [], maxG
     }
     methods[method] = intervalsOf([...points.values()].sort((a, b) => a.block - b.block), range, epochs, maxGap);
   }
-  return deepFreeze({ endpoint_id: adapter.id, range: { ...range }, checked_at: now, expires_at: now + ttlMs, methods });
+  return deepFreeze({ endpoint_id: adapter.id, range: { ...range }, max_gap: maxGap, finalized: head.ok ? head.value.number : null, checked_at: now, expires_at: now + ttlMs, methods });
 }
 
 function intervalsOf(points, { from, to }, epochs, maxGap) {
@@ -121,6 +123,18 @@ export function covers(coverage, method, from, to, now) {
   return isNo(from) && isNo(to) && from <= to && m.intervals.some((i) => i.from <= from && to <= i.to) ? { ok: true } : { ok: false, reason: m.state === "not_checked" ? "not_checked" : "outside_coverage" };
 }
 
+/**
+ * Does this endpoint have the method's history from block `from` on? → { ok: true } | { ok: false, reason }
+ * The check must reach the end of its range, and that end must have been recent: no further from the final
+ * block of then than two points may lie apart. Blocks that became final since are new, not history; how long
+ * the check holds for them is `ttlMs`.
+ */
+export function reachesBack(coverage, method, from, now) {
+  const c = covers(coverage, method, from, coverage?.range?.to, now);
+  if (!c.ok) return c;
+  return isNo(coverage.finalized) && coverage.finalized - coverage.range.to <= coverage.max_gap ? c : { ok: false, reason: "range_end_not_recent" };
+}
+
 /** The first block of the interval that reaches the end of the checked range, or null. */
 export function floorOf(coverage, method, now) {
   const last = coverage?.methods?.[method]?.intervals.at(-1);
@@ -134,7 +148,8 @@ export function floorOf(coverage, method, now) {
  * a new check or a withdrawal holds from the next read on.
  */
 export function coveredAdapter(adapter, { coverage, clock = () => Date.now() }) {
-  const need = (method, from, to) => { const c = covers(coverage(), method, from, to, clock()); if (!c.ok) throw new ChainError("unavailable", "coverage:" + c.reason); };
+  const own = () => { const c = coverage(); return c?.endpoint_id === adapter.id ? c : null; };   // another endpoint's check says nothing about this one
+  const need = (method, from, to) => { const c = covers(own(), method, from, to, clock()); if (!c.ok) throw new ChainError("unavailable", "coverage:" + c.reason); };
   const operations = {};
   for (const op of Object.keys(OPERATIONS)) {
     if (!adapter.supports(op)) continue;

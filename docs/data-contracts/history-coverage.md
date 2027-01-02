@@ -27,9 +27,11 @@ not start.
 ## Where it is used
 
 - `coveredAdapter(adapter, { coverage, clock })` refuses a read outside the intervals. When the request names its
-  blocks, nothing is sent. Blocks after the checked range are outside it too. No production path uses this yet.
+  blocks, nothing is sent. Blocks after the checked range are outside it too. A check of another endpoint counts as none. No production path uses this yet.
 - `control.capabilityRows()` of the HTTPS adapter takes the first block of `archive` from `state`.
-- Enrollment verifies a declared first block for `archive` or `logs` only with such a check.
+- Enrollment verifies a declared first block for `archive` or `logs` only with such a check. It must cover that block up
+  to the end of the checked range. That end must have been at most `maxGap` blocks behind the final block when the check
+  ran. Blocks that became final later do not undo it; the check holds until `ttlMs` is over.
 
 The registry keeps one first block per capability, so it can hold the last interval only. Storing intervals and holes
 needs a migration. The check's result is not stored anywhere yet.

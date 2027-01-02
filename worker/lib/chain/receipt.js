@@ -9,9 +9,12 @@
 // canonical one, does its list name this transaction) is checked by the caller.
 //
 // A receipt's events are checked against its own bloom filter and numbering.
-// That finds events that are missing or added. It cannot find a missing event
-// whose address and topics all occur in the events that are left, when it was
-// the last one: the filter is the same then.
+// That finds a wrong address or topic, and a hole between two events. It cannot
+// find changed `data`, which the filter does not cover, nor a missing first or
+// last event whose address and topics all occur in the events that are left.
+// The numbers of all receipts of a block start at 0 without a hole, so those
+// show a missing first event; the header's `receiptsRoot` shows all three.
+// Neither is checked here.
 // ----------------------------------------------------------------------------
 import { keccak_256 } from "@noble/hashes/sha3.js";
 import { ChainError } from "./interface.js";

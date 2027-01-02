@@ -81,9 +81,13 @@ is off by default.
   deleted. Both are `unavailable` (`not_found`). One that is not mined yet is `unavailable` (`pending`).
 - **The place is checked.** The block must be the canonical one, and its own list must name the transaction at
   that index.
-- **Events are checked** against the receipt's own bloom filter and numbering. This finds missing, added and changed
-  events. It does not find a missing last event whose address and topics all occur in the events that are left.
-  Only a second source finds that.
+- **Events are checked** against the receipt's own bloom filter and numbering. This finds a wrong address
+  or topic, and a hole between two events. One receipt alone does not show:
+  - changed `data`, because the filter does not cover it;
+  - a missing first or last event whose address and topics all occur in the events that are left.
+
+  All receipts of a block together show more: their event numbers start at 0 without a hole, and the `receiptsRoot` of
+  the block header covers every field. A second source shows it too. Nothing checks the root yet.
 - **`status` is `null`** for a receipt from before the Byzantium fork. It recorded no result then.
 - **Not routable yet.** The registry table allows eight capability names, and `bodies`, `transactions` and `receipts`
   are not among them. A router finds no eligible endpoint for these reads until a later migration adds the names.

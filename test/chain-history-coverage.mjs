@@ -109,6 +109,10 @@ const tx = (n, i = 0) => chain.transactions(n)[i];
   }
   const above = await https().adapter.getReceipt({ hash: tx(39).hash }), live = await https({}, { readClass: "interactive" }).adapter.getReceipt({ hash: tx(39).hash });
   check("a receipt above the final block is refused for published data, and readable live", refused(above, "unavailable", "beyond_finalized") && live.ok, { above, live });
+  // What one receipt cannot show, as chain-interface.md says. Three events with one address and the same topics.
+  const three = (keep, data) => rc((r) => { const e = r.logs[0]; r.logs = [0, 1, 2].map((i) => ({ ...e, logIndex: "0x" + i.toString(16) })).filter((_, i) => keep.includes(i)); if (data) r.logs[0].data = data; });
+  const [all3, noFirst, noLast, noMiddle, changed] = [await three([0, 1, 2]), await three([1, 2]), await three([0, 1]), await three([0, 2]), await three([0, 1, 2], "0x" + "0".repeat(63) + "9")];
+  check("the limit is as documented: a hole is found; a missing first or last twin and changed data are not", all3.ok && noFirst.ok && noLast.ok && changed.ok && refused(noMiddle, "malformed", "log_sequence"), { noFirst, noLast, noMiddle, changed });
   const old = await rc((r) => { delete r.status; r.root = h("5"); });
   check("a receipt from before the Byzantium fork has an unknown status, not a failure", old.ok && old.value.status === null, old);
   const gone = await on("eth_getLogs", (r) => { r[0].removed = true; }).getLogs({ fromBlock: 2, toBlock: 3 });
@@ -196,6 +200,9 @@ const holesOf = (m) => m.holes.map((i) => `${i.from}-${i.to} ${i.reason}`).join(
   check("a zero balance at the first block, where one is known, is a mismatch", (await run(zero)).methods.state.state === "mismatch");
   const broken = https({}, { mutate: (m, r, p) => (m === "eth_getBalance" && p[1] === "0x1" ? "0x" : r) }), b = await run(broken);
   check("a malformed answer withdraws the method too", b.methods.state.state === "mismatch" && holesOf(b.methods.state) === "1-36 malformed", b.methods.state);
+  const H = "0x" + "9".repeat(64), liar = defineAdapter({ id: "node", operations: { async getBalanceAt({ block }) { return { value: chain.nativeBalance(A, block), block: { number: block, hash: block === 16 ? H : chain.blockByNumber(block).hash } }; } } });
+  const moved = await checkCoverage({ ...RULES, adapter: liar, now, vectors: EVERY.flatMap((n) => vectorsAt(n, ["state"])) });
+  check("the right value from a block with another hash is a mismatch", moved.methods.state.state === "mismatch" && moved.methods.state.points.find((p) => p.block === 16).result === "mismatch", moved.methods.state);
   const fork = await run(https({ divergeFrom: 30 }));
   check("a node on another branch is a mismatch for its headers", fork.methods.headers.state === "mismatch", fork.methods.headers);
   const none = await run(https({ capabilities: { receipts: false } }));
@@ -232,6 +239,12 @@ const holesOf = (m) => m.holes.map((i) => `${i.from}-${i.to} ${i.reason}`).join(
   await run(node);
   await run(node, { maxGap: undefined }).catch(() => {});
   check("a check that could not finish leaves no earlier one in force", node.control.coverage === null);
+  let broken = false;
+  const later = https({}, { mutate: (m, r) => (broken && m === "eth_blockNumber" ? "0x" : broken && m === "eth_getBlockByNumber" ? {} : r) });
+  await later.control.probeCapabilities({ archiveBlock: 1 }); await run(later);
+  const had = later.control.coverage !== null; broken = true;
+  const failed = await later.control.probeCapabilities({ archiveBlock: 1 }).catch((x) => x);
+  check("a capability check that failed withdraws the checked history", had && failed instanceof Error && later.control.coverage === null, { had, failed: String(failed) });
   const down = https({ errorRate: 1 }), d = await run(down);
   check("a node that is down gives no history", Object.values(d.methods).every((m) => m.state === "none"), d.methods);
 }
@@ -246,6 +259,17 @@ const holesOf = (m) => m.holes.map((i) => `${i.from}-${i.to} ${i.reason}`).join(
   check("enrollment: one old balance does not verify an archive", bare.archive.code === "coverage:not_checked" && !bare.archive.ok, bare);
   check("enrollment: an archive is verified from the block its history reaches, and not before", floor.archive.ok && !whole.archive.ok, { whole, floor });
   check("enrollment: another endpoint's check, or an expired one, does not count", foreign.archive.code === "coverage:not_checked" && expired.archive.code === "coverage:expired", { foreign, expired });
+  // The chain goes on: a check holds for the blocks that became final since, until it expires.
+  const grown = makeChainOf(), g = https({}, { chain: grown }), gc = await run(g), first = [{ capability: "archive", earliest_block: 1 }, { capability: "logs", earliest_block: 1, max_log_range: 10 }];
+  const enrol = (coverage) => probe(g.adapter, { chain: { expected_network_id: expected.networkId, expected_genesis_hash: expected.genesisHash }, capabilities: first, coverage, now }).then((r) => r.capabilities);
+  const then = await enrol(gc); grown.finalize(37); const next = await enrol(gc); grown.advance(20); grown.finalize(55); const far = await enrol(gc);
+  check("enrollment: a check still counts after the next final block, and after many", [then, next, far].every((r) => r.archive.ok && r.logs.ok), { then, next, far });
+  const was = await run(g), edge = await g.control.checkCoverage({ ...RULES, range: { from: 1, to: 50 }, vectors: [...EVERY, 40].flatMap((n) => vectorsAt(n, ["state"])), maxGap: 5 });
+  const stale = await enrol(was), headless = await enrol({ ...gc, finalized: null }), atGap = await enrol({ ...gc, finalized: 41 }), past = await enrol({ ...gc, finalized: 42 });
+  check("enrollment: a check whose range ended long before the final block of then says nothing about now", stale.archive.code === "coverage:range_end_not_recent" && stale.logs.code === "coverage:range_end_not_recent" && headless.archive.code === "coverage:range_end_not_recent" && gc.finalized === 36 && atGap.archive.ok && !past.archive.ok, { stale, headless, atGap, past });
+  check("enrollment: nor one that did not reach the end of its range", (await enrol(edge)).archive.code === "coverage:outside_coverage");
+  const B2 = await coveredAdapter(node.adapter, { coverage: () => ({ ...c, endpoint_id: "other" }), clock: () => now }).getBalanceAt({ address: A, block: 30 });
+  check("an adapter is not served on another endpoint's check", refused(B2, "unavailable", "coverage:not_checked"), B2);
   const [l0, l1, l2] = [await ask(logs, null), await ask(logs, c), await ask([{ capability: "logs", max_log_range: 10 }], null)];
   check("enrollment: logs with a first block need the same check; logs without one do not claim a history", l0.logs.code === "coverage:not_checked" && l1.logs.ok && l2.logs.ok, { l0, l1, l2 });
 
