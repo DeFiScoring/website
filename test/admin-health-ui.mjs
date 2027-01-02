@@ -55,12 +55,30 @@ const HEALTHY = {
     row("alert-scan", "failing", { slots: { counts: { satisfied: 20, missing: 1, failed: 3 } }, recent_runs: [{ status: "failed" }, { status: "failed" }, { status: "failed" }] }),
     row("rescore", "capped", { never_attempted: 0, retrying: 0, depth: 12, oldest_due_age_ms: 40 * MIN, in_progress: 1, recent_runs: [{ status: "aborted" }] }),
     row("ingest", "lagging", { slots: null, depth: 1, parked: 1, never_attempted: 2, retrying: 1, oldest_due_age_ms: 31 * HOUR, queue_detail: { by_state: { exhausted: 1 } } }),
+    row("report-drafts", "disabled", { disabled: { reason: "<img src=x onerror=window.__xss=3>" } }),
     row("<b>evil</b>", "<i>x</i>", { recent_runs: [{ status: "<script>window.__xss=2</script>" }] }),
   ],
 };
 
+// #753: one overdue slot, one job that is off, one job whose monitoring is out of date, one without any record.
+const UNCERTAIN = { state: "uncertain", last_good_at: "2026-12-10T00:25:00.000Z", age_ms: 35 * MIN, reasons: ["no_recent_good_evaluation"] };
+const MEASURED = { state: "measured", last_good_at: "2026-12-10T00:55:00.000Z", age_ms: 5 * MIN, reasons: [] };
+const INCOMPLETE = {
+  ...HEALTHY, warnings: ["rescore: no completed run for two scheduled intervals — its state is not confirmed since 2026-12-10 00:25Z."],
+  job_queues: [
+    row("alert-scan", "healthy", { monitoring: MEASURED, slots: { counts: { satisfied: 286, missing: 1, failed: 1 } } }),
+    row("rescore", "healthy", { monitoring: UNCERTAIN, last_invocation_at: NOW - 35 * MIN, last_success_at: NOW - 35 * MIN, slots: { counts: { satisfied: 94, missing: 2 } } }),
+    row("ingest", "disabled", { monitoring: null, disabled: { reason: "INGEST_ENABLED is not 1" }, slots: null, last_invocation_at: null, last_success_at: null, recent_runs: [] }),
+    row("build-snapshot", "unknown", { monitoring: { state: "uncertain", last_good_at: null, age_ms: null, reasons: ["never_evaluated"] }, slots: null, last_invocation_at: null, last_success_at: null, recent_runs: [] }),
+    row("control-events", "failing", { monitoring: UNCERTAIN, last_success_at: NOW - 35 * MIN, recent_runs: [{ status: "failed" }, { status: "failed" }] }),
+  ],
+};
+// FRAMES_DIR=<folder> also writes the frames that docs/design/issue-713/operator-health/README.md links.
+const FRAMES = process.env.FRAMES_DIR;
+const frame = async (page, name) => { if (FRAMES) await page.screenshot({ path: path.join(FRAMES, name) }); };
+
 async function open(browser, health, viewport) {
-  const ctx = await browser.newContext({ viewport, deviceScaleFactor: 1 });
+  const ctx = await browser.newContext({ viewport, deviceScaleFactor: FRAMES ? 2 : 1 });
   const page = await ctx.newPage();
   const errors = [];
   page.on("pageerror", (e) => errors.push(String(e)));
@@ -73,7 +91,7 @@ async function open(browser, health, viewport) {
     if (u.pathname === "/assets/js/data-table.js") return route.fulfill({ status: 200, contentType: "application/javascript", body: asset("assets/js/data-table.js") });
     if (u.pathname === "/assets/js/admin.js") return route.fulfill({ status: 200, contentType: "application/javascript", body: asset("assets/js/admin.js") });
     if (u.pathname === "/api/auth/me") return json({ success: true, user: { id: "u1", is_admin: true, primary_wallet: "0x" + "0".repeat(39) + "1" } });
-    if (u.pathname === "/api/admin/health") return json(health);
+    if (u.pathname === "/api/admin/health") return json(typeof health === "function" ? health() : health);
     if (u.pathname.startsWith("/api/admin/")) return json({ success: true, users: [], items: [], rows: [], total: 0 });
     return route.fulfill({ status: 404, body: "" });
   });
@@ -149,6 +167,56 @@ try {
     const { ctx, page, errors } = await open(browser, { ...HEALTHY, channels: [{ channel: "telegram", configured: true, status: "unknown", detail: "Configured, but the delivery history could not be read.", last_7d: null }] }, { width: 1280, height: 900 });
     const text = await page.textContent("#health-body");
     check("a channel whose history could not be read shows as unknown, with no counts", /telegramUNKNOWNConfigured, but the delivery history could not be read\.——/.test(text) && errors.length === 0, [text.slice(0, 400), errors]);
+    await ctx.close();
+  }
+  const cells = (page) => page.$$eval("#job-queues-table tbody tr", (trs) => Object.fromEntries(trs.map((tr) => [tr.children[0].textContent, { pill: tr.querySelector(".ds-admin__pill").textContent, why: tr.querySelector(".ds-admin__why")?.textContent ?? null, slots: tr.children[11].textContent }])));
+  {
+    let served = INCOMPLETE;
+    const { ctx, page, errors } = await open(browser, () => served, { width: 1440, height: 900 });
+    const c = await cells(page);
+    check("a healthy state with no completed run for two intervals reads NOT CONFIRMED, with the last completed run in UTC (#753)",
+      c.rescore.pill === "NOT CONFIRMED" && c.rescore.why === "Last completed run 2026-12-10 00:25Z", c.rescore);
+    check("a job that is off shows its reason as text, and no slot figures (#753)", c.ingest.pill === "DISABLED" && c.ingest.why === "INGEST_ENABLED is not 1" && c.ingest.slots === "—", c.ingest);
+    check("a job without any record says so and shows no time (#753)", c["build-snapshot"].pill === "NO RUNS YET" && c["build-snapshot"].why === "No completed run recorded", c["build-snapshot"]);
+    check("an alarm keeps its own name while the monitoring is uncertain (#753)", c["control-events"].pill === "FAILING" && /00:25Z/.test(c["control-events"].why), c["control-events"]);
+    check("a measured job has no extra line; its overdue slot is counted (#753)", c["alert-scan"].pill === "HEALTHY" && c["alert-scan"].why === null && c["alert-scan"].slots === "1 / 1 of 288", c["alert-scan"]);
+    await page.$eval("#job-queues-title", (n) => n.scrollIntoView());
+    await page.evaluate(() => window.scrollBy(0, -80)); // clear the sticky bar
+    await frame(page, "desktop-1440.png");
+    served = { ...INCOMPLETE, job_queues: [row("sanctions-refresh", "idle", { monitoring: { state: "uncertain", last_good_at: null, age_ms: null, reasons: ["evaluation_failed"] } }), row("review-queue", "idle", { monitoring: MEASURED })] };
+    await page.click('[data-tab="users"]');
+    await page.click('[data-tab="health"]');
+    await page.waitForFunction(() => document.querySelectorAll("#job-queues-table tbody tr").length === 2, null, { timeout: 5000 });
+    const idle = await cells(page);
+    check("an idle job that is not confirmed does not read IDLE; a confirmed one does (#753)",
+      idle["sanctions-refresh"].pill === "NOT CONFIRMED" && idle["sanctions-refresh"].why === "No completed run recorded" && idle["review-queue"].pill === "IDLE", idle);
+    served = { ...INCOMPLETE, warnings: [], job_queues: [row("rescore", "healthy", { monitoring: MEASURED, slots: { counts: { satisfied: 95, missing: 1 } } })] };
+    await page.click('[data-tab="users"]');
+    await page.click('[data-tab="health"]');
+    await page.waitForFunction(() => document.querySelectorAll("#job-queues-table tbody tr").length === 1, null, { timeout: 5000 });
+    const back = (await cells(page)).rescore;
+    check("after one completed run it reads HEALTHY again, and the missed slot stays counted (#753)", back.pill === "HEALTHY" && back.why === null && back.slots === "1 / 0 of 96", back);
+    await page.$eval("#job-queues-title", (n) => n.scrollIntoView());
+    await page.evaluate(() => window.scrollBy(0, -80));
+    await frame(page, "recovered-1440.png");
+    check("no page errors in the incomplete and recovered states", errors.length === 0, errors);
+    await ctx.close();
+  }
+  for (const [width, height] of [[390, 844], [320, 568]]) {
+    const { ctx, page, errors } = await open(browser, INCOMPLETE, { width, height });
+    const region = page.locator('[aria-labelledby="job-queues-title"]');
+    // By keyboard only: Tab from the Health button, then the arrow keys scroll to the last column.
+    await page.focus('[data-tab="health"]');
+    let focused = false;
+    for (let i = 0; i < 12 && !focused; i++) { await page.keyboard.press("Tab"); focused = await region.evaluate((n) => n === document.activeElement); }
+    const ring = await region.evaluate((n) => getComputedStyle(n).outlineStyle !== "none");
+    await frame(page, `phone-${width}.png`);
+    for (let i = 0; i < 60; i++) await page.keyboard.press("ArrowRight");
+    await page.waitForTimeout(400);
+    const m = await region.evaluate((n) => ({ left: n.scrollLeft, max: n.scrollWidth - n.clientWidth, doc: document.documentElement.scrollWidth, vw: window.innerWidth }));
+    await frame(page, `phone-${width}-slots.png`);
+    check(`at ${width}px the page reflows, and the job table is reached and scrolled to its last column by keyboard (#753)`,
+      focused && ring && m.doc <= m.vw && m.max > 0 && m.left >= m.max - 1 && errors.length === 0, { focused, ring, ...m, errors });
     await ctx.close();
   }
 } finally {

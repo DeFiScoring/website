@@ -408,6 +408,12 @@ h1.ds-admin__brand-text { margin: 0; font-size: inherit; line-height: inherit; }
   font-size: 13px;
 }
 
+.ds-admin__why {
+  display: block;
+  margin-top: 4px;
+  min-width: 160px;
+  font-size: 12px;
+}
 .ds-admin__pill {
   display: inline-block;
   padding: 2px 9px;
