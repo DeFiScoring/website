@@ -73,12 +73,14 @@ function buildChain(c) {
 
 /**
  * `fault(name, index)` may return an error code for one call or batch member.
+ * `stall(n)` makes the next n pages end before they find anything.
  * `advance()` makes one more block final; `replace(chain)` replaces stored history.
  */
 export function createService({ now = T0, fault = () => null, keys = { "sample-key": "scope_a", "other-key": "scope_b" } } = {}) {
   const world = new Map(CHAINS.map((c) => [c.id, buildChain(c)]));
   const gen = new Map(CHAINS.map((c) => [c.id, 1])), secret = sha("fixture");
   let clock = now, head = HEAD, seq = 0;
+  let stalls = 0;
   const dispatched = [];
 
   const checkpoint = (c, n = head) => ({ number: String(n), hash: c.bh(n) });
@@ -103,14 +105,14 @@ export function createService({ now = T0, fault = () => null, keys = { "sample-k
   const transaction = (c, x) => ({ hash: x.h, type: x.t.old ? "0" : "2", block_number: String(x.n), block_hash: c.bh(x.n), transaction_index: String(x.i), from: x.t.from, to: x.t.to, value: x.t.value,
     nonce: String(x.n), gas_limit: "90000", gas_price: "1000000007", input: x.t.to ? "0x" : "0x6001" });
   const receipt = (c, x) => ({ transaction_hash: x.h, block_number: String(x.n), block_hash: c.bh(x.n), transaction_index: String(x.i), type: x.t.old ? "0" : "2", status: x.t.old ? null : x.t.failed ? "0" : "1",
-    status_reason: x.t.old ? "predates_status_field" : null, from: x.t.from, to: x.t.to, contract_address: x.t.to ? null : CODE, gas_used: "21000", cumulative_gas_used: String(21000 * (x.i + 1)), effective_gas_price: "1000000007",
+    status_reason: x.t.old ? "predates_status_field" : null, from: x.t.from, to: x.t.to, contract_address: x.t.to ? null : CODE, gas_used: "21000", cumulative_gas_used: String(21000 * (x.i + 1)), effective_gas_price: x.t.old ? null : "1000000007",
     logs: x.logs, chain_fields: c.rollup && c.id !== "42161" ? { l1_fee: "12345" } : c.id === "42161" ? { gas_used_for_l1: "321" } : {} });
 
   // JSON-RPC answers keep the field names of the chain; numbers become canonical hex.
   const HEXED = new Set(["number", "timestamp", "gas_limit", "gas_used", "base_fee_per_gas", "block_number", "transaction_index", "type", "value", "nonce", "gas_price", "log_index", "cumulative_gas_used", "effective_gas_price", "status", "l1_fee", "gas_used_for_l1"]);
   const NAME = { producer: "miner", gas_used_for_l1: "gasUsedForL1" };
   const camel = (k) => NAME[k] || k.replace(/_([a-z0-9])/g, (_, x) => x.toUpperCase());
-  const raw = (o) => Object.fromEntries(Object.entries(o).filter(([k, v]) => !(v === null && ["base_fee_per_gas", "status"].includes(k)) && !["status_reason", "chain_fields"].includes(k)).map(([k, v]) => [camel(k), HEXED.has(k) && v !== null ? hex(v) : v]));
+  const raw = (o) => Object.fromEntries(Object.entries(o).filter(([k, v]) => !(v === null && ["base_fee_per_gas", "status", "effective_gas_price"].includes(k)) && !["status_reason", "chain_fields"].includes(k)).map(([k, v]) => [camel(k), HEXED.has(k) && v !== null ? hex(v) : v]));
   const rawLog = (l) => ({ ...raw(l), removed: false });
   const rawTx = (c, x) => { const { gasLimit, ...o } = raw(transaction(c, x)); return { ...o, gas: gasLimit }; };
   const rawReceipt = (c, x) => { const r = receipt(c, x); return { ...raw(r), logs: r.logs.map(rawLog), ...raw(r.chain_fields), ...(x.t.old ? { root: hash(c.id, "root", x.n) } : {}) }; };
@@ -141,9 +143,10 @@ export function createService({ now = T0, fault = () => null, keys = { "sample-k
     return o;
   }
   function page(c, rows, { limit, offset, top, q, scope, from, to, expires }) {
-    const more = offset + limit < rows.length, e = expires ?? clock + LIMITS.cursor_ttl_s * 1000;
-    return { api_version: API_VERSION, data: rows.slice(offset, offset + limit),
-      page: { limit: String(limit), searched: { from: String(from), to: String(to) }, next_cursor: more ? sign({ q, c: c.id, s: scope, g: gen.get(c.id), t: top, o: offset + limit, e }) : null, cursor_expires_at: more ? iso(e) : null },
+    // A page can end early, because one request may only examine so much.
+    const size = stalls > 0 ? (stalls--, 0) : limit, more = offset + size < rows.length, e = expires ?? clock + LIMITS.cursor_ttl_s * 1000;
+    return { api_version: API_VERSION, data: rows.slice(offset, offset + size),
+      page: { limit: String(limit), searched: more ? null : { from: String(from), to: String(to) }, next_cursor: more ? sign({ q, c: c.id, s: scope, g: gen.get(c.id), t: top, o: offset + size, e }) : null, cursor_expires_at: more ? iso(e) : null },
       meta: meta(c, { charged: true, units: "1" }, top) };
   }
 
@@ -292,6 +295,6 @@ export function createService({ now = T0, fault = () => null, keys = { "sample-k
       return sent.length ? { status: 200, headers, body: batch ? sent : sent[0] } : { status: 204, headers, body: null };
     } catch (e) { return stop(caught(e)); }
   }
-  return { handle, world, dispatched, advance: () => { head++; }, replace: (id) => gen.set(id, gen.get(id) + 1), wait: (ms) => { clock += ms; },
+  return { handle, world, dispatched, advance: () => { head++; }, stall: (pages) => { stalls = pages; }, replace: (id) => gen.set(id, gen.get(id) + 1), wait: (ms) => { clock += ms; },
     head: () => head, tx: (id, n, i = 0) => hash(id, "tx", n, i), unknown: hash("nobody sent this") };
 }

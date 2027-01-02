@@ -93,6 +93,13 @@ console.log("Absent, unknown, not final, replaced, throttled");
   eq("the block of a gap's edge is served, the gap is not", ["499", "500", "599", "600"].map((n) => get(s, `${at1}/logs?from_block=${n}&to_block=${n}&address=${TOKEN}`).status), [200, 422, 422, 200]);
   const page = get(s, `${at1}/addresses/${EMPTY}/transfers`).body;
   check("an empty page is a full answer: it is charged and names its range", page.data.length === 0 && page.page.next_cursor === null && page.page.searched.to === "1000" && page.meta.usage.charged, page);
+  const z = createService(), path = `${at1}/addresses/${ALICE}/transfers?limit=200`; z.stall(2);
+  const early = get(z, path).body, next = get(z, `${path}&cursor=${early.page.next_cursor}`).body, last = get(z, `${path}&cursor=${next.page.next_cursor}`).body;
+  eq("a page that ends early is empty, has a cursor and claims no range", [early, next].map((p) => [p.data.length, !!p.page.next_cursor, p.page.searched, validate("TransfersAnswer", p).length]), Array(2).fill([0, true, null, 0]));
+  check("the last page names the whole range", last.data.length > 2 && last.page.next_cursor === null && last.page.searched.from === "0" && last.page.searched.to === "1000", last.page);
+  eq("no refusal that needs a new start is marked as worth repeating", ["generation_replaced", "cursor_expired", "cursor_invalid"].map((c) => C.ERRORS[c].retryable), [false, false, false]);
+  const before = s.tx("1", 100), r0 = get(s, `${at1}/receipts/${before}`).body, r1 = rpc(s, "eth_getTransactionReceipt", before).result;
+  eq("a gas price that the node did not report is null, and no field in JSON-RPC", [r0.data.effective_gas_price, "effectiveGasPrice" in r1, validate("ReceiptAnswer", r0).length, validate("RpcReceipt", r1).length], [null, false, 0, 0]);
   eq("transfers of all kinds need all kinds covered", [restCode(s, `/v1/chains/137/addresses/${ALICE}/transfers`), get(s, `/v1/chains/137/addresses/${ALICE}/transfers?kind=erc20`).status], ["history_unavailable", 200]);
   eq("state at a pruned height is unknown, zero is a value", [rpcCode(s, "eth_getBalance", EMPTY, "0x1"), rpc(s, "eth_getBalance", EMPTY, "finalized").result, rpc(s, "eth_getCode", EMPTY, "finalized").result, rpc(s, "eth_getCode", CODE, "finalized").result], ["history_unavailable", "0x0", "0x", "0x6001"]);
   const old = get(s, `${at1}/receipts/${s.tx("1", 100)}`).body.data, raw = rpc(s, "eth_getTransactionReceipt", s.tx("1", 100)).result;
@@ -187,6 +194,12 @@ for (const id of IDS) {
   eq("the parts of a batch event keep their place, zero included", list.filter((t) => t.kind === "erc1155").map((t) => [t.sub_index, t.token_id, t.amount]), [["0", "1", "10"], ["1", "2", "20"], ["2", "3", "0"]]);
   eq("a mint comes from the zero address", list.filter((t) => t.token === NFT).map((t) => [t.from, t.token_id]), [["0x" + "0".repeat(40), "42"]]);
   check("a failed transaction moves nothing", !list.some((t) => t.amount === "9"));
+  const z = createService(); z.stall(2);
+  eq("the client reads on past an empty page that has a cursor", (await drain(clientOf(z, "1").transfers(ALICE, { limit: 3 }))).map((t) => t.id), list.map((t) => t.id));
+  for (const [what, change] of Object.entries({ checkpoint: (m) => { m.checkpoint.hash = "0x" + "9".repeat(64); }, generation: (m) => { m.generation = "gen_9"; } })) {
+    let n = 0; const one = createService(), mixed = historyClient({ base: "https://history.invalid", key: "k", chain: "1", fetchImpl: async (url) => { const u = new URL(url), b = structuredClone(one.handle({ path: u.pathname + u.search, key: "k" }).body); if (n++ === 1) change(b.meta); return Response.json(b); } });
+    eq(`the client refuses a second page of another ${what}`, await drain(mixed.transfers(ALICE, { limit: 2 })).then((x) => x.length, (e) => e.code), "checkpoint_moved");
+  }
   let calls = 0; const g = createService();
   const moved = await drain(clientOf(g, "1", () => { if (calls++ === 1) g.replace("1"); }).transfers(ALICE, { limit: 2 })).catch((e) => e);
   check("the client stops when history is replaced", moved instanceof HistoryError && moved.code === "generation_replaced", moved);
