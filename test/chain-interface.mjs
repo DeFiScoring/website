@@ -147,6 +147,11 @@ const fail = (code) => () => { throw new ChainError(code, "stub"); };
     check("getLogs with a list of topics: any of them matches, another one is refused", either.ok && either.value.length === 2 && !neither.ok && neither.error.detail === "log_outside_request", { either, neither });
     const before = asked, bad = await Promise.all([[], "0x1", [""], [7], [t("1"), undefined], [1, 2, 3, 4, 5].map(() => null), [[]], [[t("1"), null]]].map((x) => ask(x, [])));
     check("getLogs with a malformed topic filter is not sent", asked === before && bad.every((r) => !r.ok), bad);
+    const count = asked, strange = [];
+    for (const extra of [{ topic: t("1") }, { blockHash: t("d") }, { address: "" }, { address: [t("1")] }, { address: 7 }]) strange.push(await a.getLogs({ fromBlock: 1, toBlock: 2, ...extra }));
+    given = [];
+    const unset = await a.getLogs({ fromBlock: 1, toBlock: 2, address: undefined, topics: undefined });
+    check("getLogs with a field nobody applies, or an address that is none, is not sent; a field left undefined is no filter", strange.every((r) => !r.ok && r.error.code === "malformed") && unset.ok && asked === count + 1, { strange, unset });
   }
   const none = await router.read("fixture-evm", "getLogs", { fromBlock: 1, toBlock: 2 });
   check("no endpoint verified for logs → no_eligible_endpoint (unavailable, not empty)",

@@ -61,7 +61,10 @@ function rig({ network = "ethereum", fixture = {}, adapterOpts = {}, readerOpts 
   let threw = false; try { createStrictReader({ adapter, network: "base" }); } catch { threw = true; }
   check("a strict reader exists only for chain 1 and Sepolia", threw);
   const src = fs.readFileSync(path.join(root, "worker/lib/chain/strict-gateway.js"), "utf8");
-  check("strict-gateway.js imports no router and calls no fetch", !/\bimport\b/.test(src) && !/\bfetch\s*\(/.test(src));
+  const types = fs.readFileSync(path.join(root, "worker/lib/chain/interface.js"), "utf8");
+  const imports = [...src.matchAll(/\bimport\b[^;]*?["']([^"']+)["']/g)].map((m) => m[1]);
+  check("strict-gateway.js imports only the typed interface, which itself imports nothing, and calls no fetch",
+    JSON.stringify(imports) === '["./interface.js"]' && src.match(/\bimport\b/g).length === 1 && !/^\s*import\b|\bimport\s*\(/m.test(types) && !/\bfetch\s*\(/.test(src + types), imports);
 }
 {
   // A Sepolia gateway handed to a chain-1 reader is refused by identity.
@@ -348,6 +351,62 @@ async function qualificationRecord() {
   let k = 0;
   const split = await world({ log: (n) => ({ blockNumber: n, blockHash: H(n, "ab"[k++ % 2]) }) }).getLogsPaged(...q);
   check("two hashes for one block are refused", !split.ok && split.failure_class === "hash_disagreement", split);
+}
+
+// ---- the filter of a paged log read (#1886) ----
+{
+  const H = (n, b = "a") => "0x" + (b + n.toString(16)).padStart(64, "0"), T = (c) => "0x" + c.repeat(64);
+  const OTHER = "0x" + "cd".repeat(20), MIXED = "0x" + "Ab".repeat(20);
+  // Eight blocks, each with the same five events.
+  const events = [[ADDR, [T("1")]], [ADDR, [T("2"), T("8")]], [ADDR, [T("3"), T("8"), T("9")]], [OTHER, [T("1"), T("8")]], [ADDR, []]];
+  const all = [1, 2, 3, 4, 5, 6, 7, 8].flatMap((n) => events.map(([address, topics], i) => ({ blockNumber: n, blockHash: H(n), logIndex: i, address, topics, data: "0x" })));
+  const accepts = (l, { address, topics }) => (address == null || l.address === address.toLowerCase())
+    && (topics == null || (l.topics.length >= topics.length && topics.every((t, i) => t === null || [t].flat().map((x) => x.toLowerCase()).includes(l.topics[i]))));
+  const node = ({ ignores = false, replaced = false } = {}) => {
+    const filters = [];
+    let calls = 0;
+    const reader = createStrictReader({ network: "ethereum", sleep: async () => {}, adapter: {
+      identifyNetwork: async () => { calls += 1; return { ok: true, value: { networkId: "eip155:1" } }; },
+      getBlock: async ({ block }) => { calls += 1; return { ok: true, value: { number: block, hash: H(block, replaced && filters.length > 1 ? "b" : "a") } }; },
+      getLogs: async (q) => { calls += 1; filters.push(q); return { ok: true, value: all.filter((l) => l.blockNumber >= q.fromBlock && l.blockNumber <= q.toBlock && (ignores || accepts(l, q))) }; },
+    } });
+    return { reader, filters, calls: () => calls };
+  };
+  const shapes = {
+    "no filter": {}, "one address": { address: ADDR }, "an address in mixed case": { address: MIXED }, "one topic": { topics: [T("1")] },
+    "an OR group": { topics: [[T("1"), T("3")]] }, "a wildcard, then a topic": { topics: [null, T("8")] }, "an address, an OR group and a third position": { address: ADDR, topics: [[T("2"), T("3")], null, T("9")] },
+    "a filter nothing matches": { topics: [T("7")] },
+  };
+  for (const [name, filter] of Object.entries(shapes)) {
+    const reference = all.filter((l) => l.blockNumber <= 7 && accepts(l, filter)), got = {};
+    for (const maxRange of [1, 2, 3, 7, 50]) {
+      const n = node(), r = await n.reader.getLogsPaged({ fromBlock: 1, toBlock: 7, ...filter }, { maxRange });
+      got[maxRange] = r.ok && JSON.stringify(r.value) === JSON.stringify(reference) && n.filters.length === Math.ceil(7 / maxRange)
+        && n.filters.every((q) => { const { fromBlock, toBlock, ...rest } = q; return JSON.stringify(rest) === JSON.stringify(filter); });
+    }
+    check(`${name}: every page carries it, and the pages together are the unpaged answer (${reference.length} logs)`, Object.values(got).every(Boolean), got);
+  }
+  const range = { fromBlock: 1, toBlock: 4 };
+  const refused = [{ topics: [] }, { topics: [[]] }, { topics: T("1") }, { topics: [T("1"), undefined] }, { topics: [1] }, { topics: [null, null, null, null, T("1")] }, { address: "" }, { address: [ADDR, OTHER] }, { address: 7 },
+    { topic: [T("1")] }, { blockHash: H(1) }, { addresses: [ADDR] }, { topic0: T("1") }];
+  for (const filter of refused) {
+    const n = node(), r = await n.reader.getLogsPaged({ ...range, ...filter }, { maxRange: 2 });
+    check(`the filter ${JSON.stringify(filter).slice(0, 40)} is refused before anything is sent`, !r.ok && r.failure_class === "malformed" && r.error.detail === "log_filter" && r.value === undefined && n.calls() === 0, { r, calls: n.calls() });
+  }
+  for (const filter of [{ topics: [T("1")] }, { address: ADDR }]) {
+    const r = await node({ ignores: true }).reader.getLogsPaged({ ...range, ...filter }, { maxRange: 2 });
+    check(`a source that ignores the ${Object.keys(filter)[0]} filter is refused, its events are not handed over`, !r.ok && r.failure_class === "malformed" && r.error.detail === "log_outside_request" && r.partial && r.value === undefined, r);
+  }
+  const plain = await node({ ignores: true }).reader.getLogsPaged(range, { maxRange: 2 });
+  check("without a filter every event of the range is returned, as before", plain.ok && plain.value.length === 20, plain.value?.length);
+  const moved = await node({ replaced: true }).reader.getLogsPaged({ ...range, topics: [T("1")] }, { maxRange: 2 });
+  check("a replaced block refuses a filtered range too", !moved.ok && moved.failure_class === "hash_disagreement" && moved.value === undefined, moved);
+
+  // The same through the real adapter: the node receives the topics in lower case, on every page.
+  const real = rig(), sent = [], send = real.gw.transport.send.bind(real.gw.transport);
+  real.gw.transport.send = (b) => { for (const q of [b].flat()) if (q.method === "eth_getLogs") sent.push(q.params[0]); return send(b); };
+  const r = await real.reader.getLogsPaged({ fromBlock: 300, toBlock: 999, address: ADDR, topics: [TOPIC] }, { maxRange: 100 });
+  check("through the HTTPS adapter: seven pages, each with the address and the topic", r.ok && r.value.length === 4 && sent.length === 7 && sent.every((q) => q.address === ADDR && JSON.stringify(q.topics) === JSON.stringify([TOPIC])), { r, sent });
 }
 
 const failed = results.filter((x) => !x).length;

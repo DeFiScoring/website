@@ -27,6 +27,17 @@ const isBlockNo = (n) => Number.isSafeInteger(n) && n >= 0;
 // Event topics by position; null leaves a position open, a list accepts any of its values.
 const isTopicFilter = (t) => Array.isArray(t) && t.length >= 1 && t.length <= 4 && t.every((x) => x === null || isStr(x) || (Array.isArray(x) && x.length > 0 && x.every(isStr)));
 const hasTopics = (l, filter) => Array.isArray(l?.topics) && filter.every((t, i) => t === null || [t].flat().some((x) => String(l.topics[i]).toLowerCase() === x.toLowerCase()));
+/**
+ * The one shape of a log request: a block range, and optionally one address and
+ * topics. Any other field is refused, because a filter nobody applies would
+ * return the events of others as if they had been asked for.
+ */
+const LOG_FIELDS = ["fromBlock", "toBlock", "address", "topics"];
+export const isLogRequest = (r) => !!r && typeof r === "object" && Object.keys(r).every((k) => LOG_FIELDS.includes(k) || r[k] === undefined)
+  && isBlockNo(r.fromBlock) && isBlockNo(r.toBlock) && r.fromBlock <= r.toBlock && (r.address == null || isStr(r.address)) && (r.topics == null || isTopicFilter(r.topics));
+/** True when a log is inside what was asked for: range, address and topics. */
+export const isLogOf = (l, r) => !!l && l.blockNumber >= r.fromBlock && l.blockNumber <= r.toBlock
+  && (r.address == null || String(l.address).toLowerCase() === r.address.toLowerCase()) && (r.topics == null || hasTopics(l, r.topics));
 const isStr = (s) => typeof s === "string" && s.length > 0;
 const isDec = (s) => typeof s === "string" && /^(0|[1-9][0-9]*)$/.test(s);
 const blockRef = (r) => r && (isBlockNo(r.block) || isStr(r.blockHash));
@@ -89,7 +100,7 @@ export const OPERATIONS = Object.freeze({
   },
   getLogs: {
     capability: "logs",
-    request: (r) => r && isBlockNo(r.fromBlock) && isBlockNo(r.toBlock) && r.fromBlock <= r.toBlock && (r.topics == null || isTopicFilter(r.topics)),
+    request: isLogRequest,
     value: (v) => Array.isArray(v) && v.every((l) => l && isBlockNo(l.blockNumber) && isStr(l.blockHash) && Number.isSafeInteger(l.logIndex)),
     pinned: true,
   },
