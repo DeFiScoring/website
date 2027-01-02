@@ -31,7 +31,7 @@ async function showCoverage() {
     ["Answers kept", `at most ${c.retention_s / 3600} hour (sample)`], ["Recent speed", "not measured. No service runs"]]);
   const span = (r) => (r.from === r.to ? r.from : `${r.from} to ${r.to}`);
   fill("methods", c.methods.map((m) => {
-    const li = el("li"); li.append(el("strong", DATA[m.method] + ": "), m.ranges.length ? `blocks ${m.ranges.map(span).join(", ")}.` : "nothing measured, so nothing is served.");
+    const li = el("li"); li.append(el("strong", DATA[m.method] + ": "), m.ranges.length && m.age !== "not_measured" ? `blocks ${m.ranges.map(span).join(", ")}.` : m.ranges.length ? `blocks ${m.ranges.map(span).join(", ")} are ${GAP.not_checked}, so they are not served.` : "nothing measured, so nothing is served.");
     for (const g of m.gaps) li.append(` Missing ${span(g)}: ${GAP[g.reason]}.`);
     if (m.measured_at) li.append(` Checked ${utc(Date.parse(m.measured_at))} (${AGE[m.age]}).`);
     return li;

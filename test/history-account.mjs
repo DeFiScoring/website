@@ -10,7 +10,7 @@ import { historySandboxFiles, realHtml } from "../scripts/history-sandbox/page.m
 import { SAMPLE_TARIFF, createSession } from "../scripts/history-sandbox/session.mjs";
 import { LANGUAGES, snippet } from "../scripts/history-sandbox/snippets.mjs";
 import * as W from "../scripts/history-sandbox/words.mjs";
-import { CHAINS, COVERAGE_METHODS, ERRORS } from "../scripts/chain-history-spec.mjs";
+import { CHAINS, COVERAGE_METHODS, ERRORS, SCHEMAS } from "../scripts/chain-history-spec.mjs";
 import { createAccount } from "../tools/history/account/account.js";
 import { coverageView } from "../tools/history/account/coverage.js";
 import { ACTIONS, ROLES, can } from "../tools/history/account/roles.js";
@@ -257,7 +257,7 @@ console.log("the page");
   check("every part is filled, it says sample, and search engines stay out", !/<!--[A-Z]+-->/.test(page) && /class="notice"><strong>Sample/.test(page) && /no price is decided/.test(page) && page.includes('content="noindex, nofollow"'));
   check("the real networks follow the rights on record: all blocked today", (realHtml(policy, T).match(/blocked/g) ?? []).length === 5 && (realHtml(rights(), T).match(/not switched on/g) ?? []).length === 5);
   check("no key, no host and no promise in the files", Object.values(files).every((f) => !findCredentials(f).length) && !/unlimited|guarantee|99\.\d|instant/i.test(page) && !/https?:\/\//.test(page));
-  check("plain words for every code it can show", Object.keys(SAMPLE_TARIFF.methods).every((m) => W.READ[m]) && COVERAGE_METHODS.every((m) => W.DATA[m]) && Object.keys(ACTIONS).every((a) => W.ACTION[a]));
+  check("plain words for every code it can show", Object.keys(SAMPLE_TARIFF.methods).every((m) => W.READ[m]) && COVERAGE_METHODS.every((m) => W.DATA[m]) && same(Object.keys(W.GAP).sort(), [...SCHEMAS.Gap.properties.reason.enum].sort()) && Object.keys(ACTIONS).every((a) => W.ACTION[a]));
   const e = createSession().examples("1"), codes = e.flatMap((x) => Object.keys(LANGUAGES).map((l) => snippet(l, x)));
   check("the code reads key and address from the environment and sends an Idempotency-Key", codes.every((c) => /HISTORY_URL/.test(c) && /HISTORY_KEY/.test(c) && /Idempotency-Key/.test(c)) && !findCredentials(codes.join()).length);
   const sent = []; for (const x of e) { const run = new (Object.getPrototypeOf(async () => {}).constructor)("fetch", "process", "console", snippet("js", x)); await run(async (url, o) => { sent.push([url, o]); return { json: async () => ({ result: 1, data: 1, meta: {} }) }; }, { env: { HISTORY_URL: "https://h.invalid", HISTORY_KEY: "K" } }, { log() {} }); }

@@ -47,7 +47,10 @@ try {
     assert.match(await text("facts"), /Source\s+contracted provider \(sample\)[\s\S]*\(sample\)[\s\S]*\(sample\)/); assert.match(await text("real"), /rights record on \d{4}-\d\d-\d\d/);
     assert.match(await text("methods"), /Missing 500 to 599: not loaded/);
     await page.getByLabel("Show an old measurement").check(); await says("methods", /\(stale\)/);
-    await pick("Sample network", "10"); await says("methods", /nothing measured, so nothing is served/); await pick("Sample network", "1");
+    await pick("Sample network", "10"); await says("methods", /nothing measured, so nothing is served/);
+    await pick("Sample network", "8453"); await says("methods", /Missing [\d to]+: stored, but no second source has checked it/);
+    for (const o of await page.locator("#network option").all()) { const before = await text("facts"); await pick("Sample network", await o.getAttribute("value")); await page.waitForTimeout(50); assert.doesNotMatch((await text("methods")) + (await text("facts")), /undefined|null|NaN/, before); }
+    await pick("Sample network", "1"); await says("methods", /Missing 500 to 599/);
 
     // Cost.
     await pick("Kind of read", "transfers"); await page.getByLabel("Number of answers").fill("20"); await says("cost", /Example: 100 credits for 20 answers, 5 credits each/);

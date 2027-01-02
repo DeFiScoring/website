@@ -7,7 +7,7 @@ export const DATA = Object.freeze({
   headers: "Block headers", bodies: "Blocks", transactions: "Transactions", receipts: "Receipts", logs: "Events", state: "Balances and contract state",
   "transfers.native": "Transfers of the native coin", "transfers.erc20": "Token transfers (ERC-20)", "transfers.erc721": "NFT transfers (ERC-721)", "transfers.erc1155": "Multi-token transfers (ERC-1155)",
 });
-export const GAP = Object.freeze({ not_ingested: "not loaded", source_pruned: "deleted by the source", sources_disagree: "sources disagree", no_right: "no right to supply it", expired: "right has ended" });
+export const GAP = Object.freeze({ not_ingested: "not loaded", source_pruned: "deleted by the source", sources_disagree: "sources disagree", no_right: "no right to supply it", expired: "right has ended", not_checked: "stored, but no second source has checked it" });
 export const AGE = Object.freeze({ current: "recent", stale: "stale", not_judged: "no age limit is decided", not_measured: "not measured" });
 export const SOURCE = Object.freeze({ licensed_upstream: "contracted provider", owned_node: "own node", managed_gateway: "managed gateway", enrichment: "added data" });
 export const LINE = Object.freeze({ credits_bought: "Credits bought", credits_refunded: "Credits refunded", payment_disputed: "Payment disputed", dispute_won: "Dispute won", answer: "Answer", charge_reversed: "Charge given back" });
