@@ -29,19 +29,34 @@ const E = {
   cursor_expired: [410, null, false, "The cursor is past its lifetime. Start again without a cursor."],
   request_too_large: [413, -32600, false, "The body is over the limit."],
   batch_too_large: [413, -32600, false, "The batch has more members than the limit."],
+  price_changed: [409, -32024, false, "The price changed since it was agreed. Nothing was read."],
+  idempotency_conflict: [409, -32025, false, "This Idempotency-Key was used for another request."],
+  request_in_progress: [409, -32026, true, "A request with this Idempotency-Key is still running. Wait for retry_after_s."],
+  repeat_ended: [409, -32027, false, "This Idempotency-Key was paid and its free repeats are over. A new key is a new charge."],
+  answer_changed: [409, -32028, false, "The answer paid for under this Idempotency-Key is not the same any more. Nothing is sent, and a person decides about the charge."],
   invalid_params: [422, -32602, false, "A parameter has the wrong form."],
   unsupported_block_tag: [422, -32602, false, "latest, safe and pending are not final. Use finalized, earliest or a height."],
-  cursor_invalid: [422, null, false, "The cursor is malformed, or belongs to another query, chain or key."],
+  cursor_invalid: [422, null, false, "The cursor is malformed, or belongs to another query, chain or project."],
   range_too_large: [422, -32005, false, "The block range is over the limit."],
   result_too_large: [422, -32005, false, "More results than one answer may hold. Use a smaller range, or the paged REST route."],
   history_unavailable: [422, -32002, false, "Part of what was asked is outside the measured ranges. The answer is unknown, not empty."],
   rate_limited: [429, -32005, true, "Too many requests. Wait for retry_after_s."],
   inconsistent_source: [502, -32022, true, "Two sources disagreed, or an answer failed its check. Nothing is returned."],
   source_unavailable: [503, -32003, true, "The source did not answer."],
+  not_enabled: [503, -32014, false, "This chain, method or kind of access is not switched on."],
+  authority_unavailable: [503, -32015, true, "The key could not be checked, and nothing is served without that check."],
+  at_capacity: [503, -32016, true, "The service is full. Wait for retry_after_s."],
+  billing_unavailable: [503, -32017, true, "The charge cannot be booked now, so nothing is served."],
+  charge_unconfirmed: [503, -32029, true, "Nobody confirmed whether the charge was booked, and nothing was sent. Repeat with the same Idempotency-Key: it is not charged twice."],
   timeout: [504, -32004, true, "The read took too long."],
 };
 export const ERRORS = Object.freeze(Object.fromEntries(Object.entries(E).map(([code, [http, rpc, retryable, meaning]]) =>
-  [code, Object.freeze({ http, rpc, retryable, charged: false, meaning })])));
+  // charged null: not settled yet. Every other refusal is free.
+  [code, Object.freeze({ http, rpc, retryable, charged: code === "charge_unconfirmed" ? null : false, meaning })])));
+/** These say when to come back, in Retry-After and retry_after_s. */
+export const RETRY_AFTER = Object.freeze(["rate_limited", "at_capacity", "request_in_progress"]);
+/** Header that lets a customer repeat a paid request without a second charge. `#` is kept for batch members. */
+export const IDEMPOTENCY = Object.freeze({ header: "Idempotency-Key", pattern: "^[A-Za-z0-9_.:-]{1,64}$" });
 
 export const TRANSFER_KINDS = Object.freeze(["native", "erc20", "erc721", "erc1155"]);
 // What has its own measured ranges. One range never vouches for another.
@@ -98,7 +113,7 @@ const many = (name) => obj({ api_version: { type: "string" }, data: list(ref(nam
 Object.assign(SCHEMAS, {
   BlockAnswer: one("Block"), TransactionAnswer: one("Transaction"), ReceiptAnswer: one("Receipt"), LogsAnswer: many("Log"), TransfersAnswer: many("Transfer"),
   ErrorDetail: obj({ code: { type: "string", enum: Object.keys(ERRORS) }, message: { type: "string" }, retryable: { type: "boolean" }, retry_after_s: nullable("Integer"), missing: list(ref("Gap")), checkpoint: nullable("Checkpoint") }),
-  ErrorAnswer: obj({ api_version: { type: "string" }, error: ref("ErrorDetail"), request_id: S("^req_[a-z0-9]+$"), usage: ref("Usage") }),
+  ErrorAnswer: obj({ api_version: { type: "string" }, error: ref("ErrorDetail"), request_id: S("^req_[a-z0-9]+$"), usage: nullable("Usage") }, { description: "usage is null only while a charge is not settled. Otherwise a refusal costs nothing." }),
   RpcBlock: obj({ number: qty, hash: h32, parentHash: h32, timestamp: qty, miner: addr, gasLimit: qty, gasUsed: qty, baseFeePerGas: qty, transactions: { type: "array", items: { oneOf: [ref("Hash"), ref("RpcTransaction")] } } }, { optional: ["baseFeePerGas"], open: true }),
   RpcTransaction: obj({ hash: h32, type: qty, blockNumber: qty, blockHash: h32, transactionIndex: qty, from: addr, to: nullable("Address"), value: qty, nonce: qty, gas: qty, gasPrice: qty, input: data }, { open: true }),
   RpcLog: obj({ blockNumber: qty, blockHash: h32, transactionHash: h32, transactionIndex: qty, logIndex: qty, address: addr, topics: list(h32), data, removed: { type: "boolean", enum: [false] } }, { open: true }),
@@ -120,7 +135,7 @@ const at = p("block", ref("RpcBlockParam")), who = p("address", ref("AddressInpu
 const M = (coverage, summary, params, result) => Object.freeze({ coverage, summary, params, result });
 /** The JSON-RPC subset. `coverage` is the measured range that must hold before an answer. */
 export const RPC_METHODS = Object.freeze({
-  eth_chainId: M(null, "Chain number.", [], qty),
+  eth_chainId: M(null, "Chain number. Asks no source and is free.", [], qty),
   eth_getBlockByNumber: M("bodies", "Block at a height.", [at, p("full", { type: "boolean" }, "true gives transaction objects.")], nullable("RpcBlock")),
   eth_getBlockByHash: M("bodies", "Block with a hash.", [p("hash", ref("HashInput")), p("full", { type: "boolean" })], nullable("RpcBlock")),
   eth_getTransactionByHash: M("transactions", "Transaction with a hash.", [p("hash", ref("HashInput"))], nullable("RpcTransaction")),

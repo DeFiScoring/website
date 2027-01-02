@@ -64,7 +64,9 @@ export function errorFixtures() {
     range_too_large: { rest: [logs(`from_block=0&to_block=${C.LIMITS.log_range_blocks}&address=${TOKEN}`)], rpc: [filter({ fromBlock: "earliest", toBlock: "finalized", address: TOKEN }), { head: C.LIMITS.log_range_blocks }] },
     result_too_large: { rest: null, rpc: made("result_too_large").rpc },
     history_unavailable: { rest: [logs(`from_block=400&to_block=700&address=${TOKEN}`)], rpc: [filter({ fromBlock: "0x190", toBlock: "0x2bc", address: TOKEN })] },
-    rate_limited: made("rate_limited"), inconsistent_source: made("inconsistent_source"), source_unavailable: made("source_unavailable"), timeout: made("timeout"),
+    rate_limited: made("rate_limited"), 
+    ...Object.fromEntries(["inconsistent_source", "source_unavailable", "timeout", "price_changed", "idempotency_conflict", "request_in_progress", "repeat_ended", "answer_changed",
+      "not_enabled", "authority_unavailable", "at_capacity", "billing_unavailable", "charge_unconfirmed"].map((c) => [c, made(c)])),
   };
   const run = (c) => {
     if (!c) return null;
@@ -77,6 +79,7 @@ export function errorFixtures() {
 
 const param = (name, where, schema, description) => ({ name, in: where, required: where === "path", schema, ...(description ? { description } : {}) });
 const chain = param("id", "path", ref("ChainId")), limit = param("limit", "query", ref("Integer"), `1 to ${C.LIMITS.page_max}, ${C.LIMITS.page_default} by default.`);
+const once = param(C.IDEMPOTENCY.header, "header", { type: "string", pattern: C.IDEMPOTENCY.pattern }, "Your own name for this request. The same request under the same name is charged once, also when its answer was lost.");
 const cursor = param("cursor", "query", { type: "string" }, `From next_cursor. Repeat the other parameters unchanged. Lives ${C.LIMITS.cursor_ttl_s} seconds from the first page.`);
 
 export function documents() {
@@ -84,7 +87,7 @@ export function documents() {
   const failures = (transport) => {
     const by = {};
     for (const e of errors) if (e[transport + "_example"] && e[transport + "_example"].response.status !== 200) (by[e.http] ??= []).push(e);
-    return Object.fromEntries(Object.entries(by).map(([http, list]) => [http, { description: list.map((e) => e.code).join(" | "), ...(http === "429" ? { headers: { "Retry-After": { schema: { type: "integer" } } } } : {}),
+    return Object.fromEntries(Object.entries(by).map(([http, list]) => [http, { description: list.map((e) => e.code).join(" | "), ...(list.some((e) => C.RETRY_AFTER.includes(e.code)) ? { headers: { "Retry-After": { schema: { type: "integer" } } } } : {}),
       content: { "application/json": { schema: ref(transport === "rest" ? "ErrorAnswer" : "RpcFailure"), example: list[0][transport + "_example"].response.body } } }]));
   };
   const op = (operationId, summary, parameters, schema, example) => ({ get: { operationId, summary, parameters, responses: { 200: { description: "Answer", content: { "application/json": { schema: ref(schema), example } } }, ...failures("rest") } } });
@@ -97,17 +100,17 @@ export function documents() {
     paths: {
       "/v1/chains": op("listChains", "Chains of this contract", [], "ChainsAnswer", send(createService(), get("/v1/chains")).body),
       "/v1/chains/{id}/coverage": op("getCoverage", "What has been measured, per method", [chain], "CoverageAnswer", sample("coverage")),
-      "/v1/chains/{id}/blocks/{height}": op("getBlock", "Block at a height", [chain, param("height", "path", ref("Integer"))], "BlockAnswer", sample("first block")),
-      "/v1/chains/{id}/transactions/{hash}": op("getTransaction", "Transaction with a hash", [chain, hash], "TransactionAnswer", sample("transaction that creates a contract")),
-      "/v1/chains/{id}/receipts/{hash}": op("getReceipt", "Receipt of a transaction", [chain, hash], "ReceiptAnswer", sample("receipt with a multi-token event")),
-      "/v1/chains/{id}/logs": op("listLogs", "Events in a bounded range. An address or topic0 is required.", [chain, { ...param("from_block", "query", ref("Integer")), required: true }, { ...param("to_block", "query", ref("Integer"), `Included. At most ${C.LIMITS.log_range_blocks} blocks.`), required: true },
+      "/v1/chains/{id}/blocks/{height}": op("getBlock", "Block at a height", [once, chain, param("height", "path", ref("Integer"))], "BlockAnswer", sample("first block")),
+      "/v1/chains/{id}/transactions/{hash}": op("getTransaction", "Transaction with a hash", [once, chain, hash], "TransactionAnswer", sample("transaction that creates a contract")),
+      "/v1/chains/{id}/receipts/{hash}": op("getReceipt", "Receipt of a transaction", [once, chain, hash], "ReceiptAnswer", sample("receipt with a multi-token event")),
+      "/v1/chains/{id}/logs": op("listLogs", "Events in a bounded range. An address or topic0 is required.", [once, chain, { ...param("from_block", "query", ref("Integer")), required: true }, { ...param("to_block", "query", ref("Integer"), `Included. At most ${C.LIMITS.log_range_blocks} blocks.`), required: true },
         param("address", "query", ref("AddressInput")), ...[0, 1, 2, 3].map(topic), limit, cursor], "LogsAnswer", sample("logs with a topic filter")),
-      "/v1/chains/{id}/addresses/{address}/transfers": op("listTransfers", "Transfers in and out of an address", [chain, param("address", "path", ref("AddressInput")), param("kind", "query", { type: "string" }, `One or more of ${C.TRANSFER_KINDS.join(", ")}, separated by commas. Left out: all of them, and then all of them must be covered.`),
+      "/v1/chains/{id}/addresses/{address}/transfers": op("listTransfers", "Transfers in and out of an address", [once, chain, param("address", "path", ref("AddressInput")), param("kind", "query", { type: "string" }, `One or more of ${C.TRANSFER_KINDS.join(", ")}, separated by commas. Left out: all of them, and then all of them must be covered.`),
         param("from_block", "query", ref("Integer")), param("to_block", "query", ref("Integer")), limit, cursor], "TransfersAnswer", sample("transfers with the largest possible amount, first page")),
-      "/rpc/v1/{id}": { post: { operationId: "callRpc", summary: "Read-only JSON-RPC subset. Methods are in rpc-methods.json.", parameters: [chain],
+      "/rpc/v1/{id}": { post: { operationId: "callRpc", summary: "Read-only JSON-RPC subset. Methods are in rpc-methods.json.", parameters: [once, chain],
         requestBody: { required: true, content: { "application/json": { schema: { oneOf: [ref("RpcRequest"), { type: "array", minItems: 1, maxItems: C.LIMITS.batch_members, items: ref("RpcRequest") }] }, example: ex["1"].at(-1).request.body } } },
         responses: { 200: { description: "One answer per member, in the order of the request. A refused member is an error inside the 200.", headers: {
-          "X-History-Generation": { schema: { type: "string" } }, "X-History-Checkpoint": { schema: { type: "string" }, description: "height:hash" }, "X-History-Units": { schema: { type: "string" }, description: "Units per member, separated by commas." } },
+          "X-History-Generation": { schema: { type: "string" } }, "X-History-Checkpoint": { schema: { type: "string" }, description: "height:hash" }, "X-History-Units": { schema: { type: "string" }, description: "Units per member, separated by commas. unknown: the charge is not settled yet." } },
         content: { "application/json": { schema: { oneOf: [ref("RpcSuccess"), ref("RpcFailure"), ref("RpcBatch")] }, example: ex["1"].at(-1).response.body } } }, 204: { description: "Only notifications were sent. They are not run." }, ...failures("rpc") } } },
     },
     components: { securitySchemes: { bearer: { type: "http", scheme: "bearer", description: "Key of one project. None can be issued today. Never in a URL." } }, schemas: C.SCHEMAS },
