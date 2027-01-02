@@ -1,0 +1,4254 @@
+{
+ "notice": "PROPOSED (#1873). No service exists: no host, key, node, price or date. Every value is invented.",
+ "api_version": "chain-history/1-proposed",
+ "chains": {
+  "1": [
+   {
+    "name": "coverage",
+    "schema": "CoverageAnswer",
+    "request": {
+     "method": "GET",
+     "path": "/v1/chains/1/coverage"
+    },
+    "response": {
+     "status": 200,
+     "headers": {
+      "cache-control": "no-store",
+      "x-request-id": "req_1"
+     },
+     "body": {
+      "api_version": "chain-history/1-proposed",
+      "data": {
+       "methods": [
+        {
+         "method": "headers",
+         "status": "complete",
+         "ranges": [
+          {
+           "from": "0",
+           "to": "1000"
+          }
+         ],
+         "gaps": [],
+         "measured": {
+          "basis": "every_block_checked",
+          "independent_source": true,
+          "evidence_id": "ev_1955036275c9",
+          "observed_at": "2027-01-02T12:00:00.000Z"
+         }
+        },
+        {
+         "method": "bodies",
+         "status": "complete",
+         "ranges": [
+          {
+           "from": "0",
+           "to": "1000"
+          }
+         ],
+         "gaps": [],
+         "measured": {
+          "basis": "every_block_checked",
+          "independent_source": true,
+          "evidence_id": "ev_a11ea54b43ff",
+          "observed_at": "2027-01-02T12:00:00.000Z"
+         }
+        },
+        {
+         "method": "transactions",
+         "status": "complete",
+         "ranges": [
+          {
+           "from": "0",
+           "to": "1000"
+          }
+         ],
+         "gaps": [],
+         "measured": {
+          "basis": "every_block_checked",
+          "independent_source": true,
+          "evidence_id": "ev_b159794ae582",
+          "observed_at": "2027-01-02T12:00:00.000Z"
+         }
+        },
+        {
+         "method": "receipts",
+         "status": "complete",
+         "ranges": [
+          {
+           "from": "0",
+           "to": "1000"
+          }
+         ],
+         "gaps": [],
+         "measured": {
+          "basis": "every_block_checked",
+          "independent_source": true,
+          "evidence_id": "ev_01102daa5346",
+          "observed_at": "2027-01-02T12:00:00.000Z"
+         }
+        },
+        {
+         "method": "logs",
+         "status": "partial",
+         "ranges": [
+          {
+           "from": "0",
+           "to": "499"
+          },
+          {
+           "from": "600",
+           "to": "1000"
+          }
+         ],
+         "gaps": [
+          {
+           "from": "500",
+           "to": "599",
+           "reason": "not_ingested"
+          }
+         ],
+         "measured": {
+          "basis": "every_block_checked",
+          "independent_source": true,
+          "evidence_id": "ev_c2841489ef9b",
+          "observed_at": "2027-01-02T12:00:00.000Z"
+         }
+        },
+        {
+         "method": "transfers.native",
+         "status": "complete",
+         "ranges": [
+          {
+           "from": "0",
+           "to": "1000"
+          }
+         ],
+         "gaps": [],
+         "measured": {
+          "basis": "every_block_checked",
+          "independent_source": true,
+          "evidence_id": "ev_9ca95fdb8609",
+          "observed_at": "2027-01-02T12:00:00.000Z"
+         }
+        },
+        {
+         "method": "transfers.erc20",
+         "status": "complete",
+         "ranges": [
+          {
+           "from": "0",
+           "to": "1000"
+          }
+         ],
+         "gaps": [],
+         "measured": {
+          "basis": "every_block_checked",
+          "independent_source": true,
+          "evidence_id": "ev_23dd7036e705",
+          "observed_at": "2027-01-02T12:00:00.000Z"
+         }
+        },
+        {
+         "method": "transfers.erc721",
+         "status": "complete",
+         "ranges": [
+          {
+           "from": "0",
+           "to": "1000"
+          }
+         ],
+         "gaps": [],
+         "measured": {
+          "basis": "every_block_checked",
+          "independent_source": true,
+          "evidence_id": "ev_ffd4cf71612c",
+          "observed_at": "2027-01-02T12:00:00.000Z"
+         }
+        },
+        {
+         "method": "transfers.erc1155",
+         "status": "complete",
+         "ranges": [
+          {
+           "from": "0",
+           "to": "1000"
+          }
+         ],
+         "gaps": [],
+         "measured": {
+          "basis": "every_block_checked",
+          "independent_source": true,
+          "evidence_id": "ev_36688d78e229",
+          "observed_at": "2027-01-02T12:00:00.000Z"
+         }
+        },
+        {
+         "method": "state",
+         "status": "partial",
+         "ranges": [
+          {
+           "from": "900",
+           "to": "1000"
+          }
+         ],
+         "gaps": [
+          {
+           "from": "0",
+           "to": "899",
+           "reason": "source_pruned"
+          }
+         ],
+         "measured": {
+          "basis": "every_block_checked",
+          "independent_source": true,
+          "evidence_id": "ev_0e91c0513575",
+          "observed_at": "2027-01-02T12:00:00.000Z"
+         }
+        }
+       ],
+       "quote": {
+        "units_per_call": "1",
+        "counted_per": "call",
+        "price": null,
+        "price_reason": "no_tariff_approved"
+       },
+       "cursor_ttl_s": "900",
+       "not_included": [
+        "internal calls",
+        "movements that only a trace shows",
+        "bridge matching",
+        "prices in another currency"
+       ]
+      },
+      "meta": {
+       "chain_id": "1",
+       "caip2": "eip155:1",
+       "generation": "gen_1",
+       "checkpoint": {
+        "number": "1000",
+        "hash": "0x08dab5130672e331d73b68e2107a64730eb44bbaa548090aea2a97595c988498"
+       },
+       "finality": {
+        "method": "finalized_tag",
+        "rollup_notion": null,
+        "policy_version": "1"
+       },
+       "observed_at": "2027-01-02T12:00:00.000Z",
+       "request_id": "req_1",
+       "usage": {
+        "charged": false,
+        "units": "0"
+       }
+      }
+     }
+    }
+   },
+   {
+    "name": "first block",
+    "schema": "BlockAnswer",
+    "request": {
+     "method": "GET",
+     "path": "/v1/chains/1/blocks/0"
+    },
+    "response": {
+     "status": 200,
+     "headers": {
+      "cache-control": "no-store",
+      "x-request-id": "req_2"
+     },
+     "body": {
+      "api_version": "chain-history/1-proposed",
+      "data": {
+       "number": "0",
+       "hash": "0x5aecc9112da69100beb260b81b860a2d49221ed34364b8c3f35a19001dd4aa5e",
+       "parent_hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+       "timestamp": "1600000000",
+       "producer": "0x0000000000000000000000000000000000000000",
+       "gas_limit": "30000000",
+       "gas_used": "0",
+       "base_fee_per_gas": null,
+       "transactions": []
+      },
+      "absence": null,
+      "meta": {
+       "chain_id": "1",
+       "caip2": "eip155:1",
+       "generation": "gen_1",
+       "checkpoint": {
+        "number": "1000",
+        "hash": "0x08dab5130672e331d73b68e2107a64730eb44bbaa548090aea2a97595c988498"
+       },
+       "finality": {
+        "method": "finalized_tag",
+        "rollup_notion": null,
+        "policy_version": "1"
+       },
+       "observed_at": "2027-01-02T12:00:00.000Z",
+       "request_id": "req_2",
+       "usage": {
+        "charged": true,
+        "units": "1"
+       }
+      }
+     }
+    }
+   },
+   {
+    "name": "block at the checkpoint",
+    "schema": "BlockAnswer",
+    "request": {
+     "method": "GET",
+     "path": "/v1/chains/1/blocks/1000"
+    },
+    "response": {
+     "status": 200,
+     "headers": {
+      "cache-control": "no-store",
+      "x-request-id": "req_3"
+     },
+     "body": {
+      "api_version": "chain-history/1-proposed",
+      "data": {
+       "number": "1000",
+       "hash": "0x08dab5130672e331d73b68e2107a64730eb44bbaa548090aea2a97595c988498",
+       "parent_hash": "0xc4c27838a4a38fc0bfde7c977b430187cd5af9c720594ef5a3eb22995e235f24",
+       "timestamp": "1600012000",
+       "producer": "0x0000000000000000000000000000000000000000",
+       "gas_limit": "30000000",
+       "gas_used": "21000",
+       "base_fee_per_gas": "7",
+       "transactions": [
+        "0xf3230d4c1a4b546f2e392f510c5ca76ac5b7cd8f6c40e40cee3ff65b2a21257e"
+       ]
+      },
+      "absence": null,
+      "meta": {
+       "chain_id": "1",
+       "caip2": "eip155:1",
+       "generation": "gen_1",
+       "checkpoint": {
+        "number": "1000",
+        "hash": "0x08dab5130672e331d73b68e2107a64730eb44bbaa548090aea2a97595c988498"
+       },
+       "finality": {
+        "method": "finalized_tag",
+        "rollup_notion": null,
+        "policy_version": "1"
+       },
+       "observed_at": "2027-01-02T12:00:00.000Z",
+       "request_id": "req_3",
+       "usage": {
+        "charged": true,
+        "units": "1"
+       }
+      }
+     }
+    }
+   },
+   {
+    "name": "transaction that creates a contract",
+    "schema": "TransactionAnswer",
+    "request": {
+     "method": "GET",
+     "path": "/v1/chains/1/transactions/0xf3230d4c1a4b546f2e392f510c5ca76ac5b7cd8f6c40e40cee3ff65b2a21257e"
+    },
+    "response": {
+     "status": 200,
+     "headers": {
+      "cache-control": "no-store",
+      "x-request-id": "req_4"
+     },
+     "body": {
+      "api_version": "chain-history/1-proposed",
+      "data": {
+       "hash": "0xf3230d4c1a4b546f2e392f510c5ca76ac5b7cd8f6c40e40cee3ff65b2a21257e",
+       "type": "2",
+       "block_number": "1000",
+       "block_hash": "0x08dab5130672e331d73b68e2107a64730eb44bbaa548090aea2a97595c988498",
+       "transaction_index": "0",
+       "from": "0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+       "to": null,
+       "value": "0",
+       "nonce": "1000",
+       "gas_limit": "90000",
+       "gas_price": "1000000007",
+       "input": "0x6001"
+      },
+      "absence": null,
+      "meta": {
+       "chain_id": "1",
+       "caip2": "eip155:1",
+       "generation": "gen_1",
+       "checkpoint": {
+        "number": "1000",
+        "hash": "0x08dab5130672e331d73b68e2107a64730eb44bbaa548090aea2a97595c988498"
+       },
+       "finality": {
+        "method": "finalized_tag",
+        "rollup_notion": null,
+        "policy_version": "1"
+       },
+       "observed_at": "2027-01-02T12:00:00.000Z",
+       "request_id": "req_4",
+       "usage": {
+        "charged": true,
+        "units": "1"
+       }
+      }
+     }
+    }
+   },
+   {
+    "name": "receipt with a multi-token event",
+    "schema": "ReceiptAnswer",
+    "request": {
+     "method": "GET",
+     "path": "/v1/chains/1/receipts/0x234c24ebacb5dd7cafc8da793cff6fcca999b26b7447bffeb0571182f31cc796"
+    },
+    "response": {
+     "status": 200,
+     "headers": {
+      "cache-control": "no-store",
+      "x-request-id": "req_5"
+     },
+     "body": {
+      "api_version": "chain-history/1-proposed",
+      "data": {
+       "transaction_hash": "0x234c24ebacb5dd7cafc8da793cff6fcca999b26b7447bffeb0571182f31cc796",
+       "block_number": "250",
+       "block_hash": "0x8538ca3892d916596c6b7ae1bf90791d999a92863739427f0ff64aac1a41a51e",
+       "transaction_index": "0",
+       "type": "2",
+       "status": "1",
+       "status_reason": null,
+       "from": "0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2",
+       "to": "0xe5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5",
+       "contract_address": null,
+       "gas_used": "21000",
+       "cumulative_gas_used": "21000",
+       "effective_gas_price": "1000000007",
+       "logs": [
+        {
+         "block_number": "250",
+         "block_hash": "0x8538ca3892d916596c6b7ae1bf90791d999a92863739427f0ff64aac1a41a51e",
+         "transaction_hash": "0x234c24ebacb5dd7cafc8da793cff6fcca999b26b7447bffeb0571182f31cc796",
+         "transaction_index": "0",
+         "log_index": "0",
+         "address": "0xe5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5",
+         "topics": [
+          "0x4be47770dfb7f5ff312ef897368e89f6d2738c24d752d2b3f2c4db98c999df4d",
+          "0x000000000000000000000000b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2",
+          "0x000000000000000000000000b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2",
+          "0x000000000000000000000000a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1"
+         ],
+         "data": "0x01"
+        }
+       ],
+       "chain_fields": {}
+      },
+      "absence": null,
+      "meta": {
+       "chain_id": "1",
+       "caip2": "eip155:1",
+       "generation": "gen_1",
+       "checkpoint": {
+        "number": "1000",
+        "hash": "0x08dab5130672e331d73b68e2107a64730eb44bbaa548090aea2a97595c988498"
+       },
+       "finality": {
+        "method": "finalized_tag",
+        "rollup_notion": null,
+        "policy_version": "1"
+       },
+       "observed_at": "2027-01-02T12:00:00.000Z",
+       "request_id": "req_5",
+       "usage": {
+        "charged": true,
+        "units": "1"
+       }
+      }
+     }
+    }
+   },
+   {
+    "name": "logs with a topic filter",
+    "schema": "LogsAnswer",
+    "request": {
+     "method": "GET",
+     "path": "/v1/chains/1/logs?from_block=600&to_block=1000&address=0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3&topic0=0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef"
+    },
+    "response": {
+     "status": 200,
+     "headers": {
+      "cache-control": "no-store",
+      "x-request-id": "req_6"
+     },
+     "body": {
+      "api_version": "chain-history/1-proposed",
+      "data": [
+       {
+        "block_number": "600",
+        "block_hash": "0x1f8164ce8321667a47db574eadc497b2b49aa42a5f3029434cdf47037e5fd66c",
+        "transaction_hash": "0x9304ab59b666627737b0ed3494cf4eb1d53e7244639ac3631788fdba7b082322",
+        "transaction_index": "0",
+        "log_index": "0",
+        "address": "0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3",
+        "topics": [
+         "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+         "0x000000000000000000000000b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2",
+         "0x000000000000000000000000a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1"
+        ],
+        "data": "0x0000000000000000000000000000000000000000000000000000000000000258"
+       }
+      ],
+      "page": {
+       "limit": "50",
+       "searched": {
+        "from": "600",
+        "to": "1000"
+       },
+       "next_cursor": null,
+       "cursor_expires_at": null
+      },
+      "meta": {
+       "chain_id": "1",
+       "caip2": "eip155:1",
+       "generation": "gen_1",
+       "checkpoint": {
+        "number": "1000",
+        "hash": "0x08dab5130672e331d73b68e2107a64730eb44bbaa548090aea2a97595c988498"
+       },
+       "finality": {
+        "method": "finalized_tag",
+        "rollup_notion": null,
+        "policy_version": "1"
+       },
+       "observed_at": "2027-01-02T12:00:00.000Z",
+       "request_id": "req_6",
+       "usage": {
+        "charged": true,
+        "units": "1"
+       }
+      }
+     }
+    }
+   },
+   {
+    "name": "valid empty page",
+    "schema": "TransfersAnswer",
+    "request": {
+     "method": "GET",
+     "path": "/v1/chains/1/addresses/0x9999999999999999999999999999999999999999/transfers?kind=erc20"
+    },
+    "response": {
+     "status": 200,
+     "headers": {
+      "cache-control": "no-store",
+      "x-request-id": "req_7"
+     },
+     "body": {
+      "api_version": "chain-history/1-proposed",
+      "data": [],
+      "page": {
+       "limit": "50",
+       "searched": {
+        "from": "0",
+        "to": "1000"
+       },
+       "next_cursor": null,
+       "cursor_expires_at": null
+      },
+      "meta": {
+       "chain_id": "1",
+       "caip2": "eip155:1",
+       "generation": "gen_1",
+       "checkpoint": {
+        "number": "1000",
+        "hash": "0x08dab5130672e331d73b68e2107a64730eb44bbaa548090aea2a97595c988498"
+       },
+       "finality": {
+        "method": "finalized_tag",
+        "rollup_notion": null,
+        "policy_version": "1"
+       },
+       "observed_at": "2027-01-02T12:00:00.000Z",
+       "request_id": "req_7",
+       "usage": {
+        "charged": true,
+        "units": "1"
+       }
+      }
+     }
+    }
+   },
+   {
+    "name": "transfers with the largest possible amount, first page",
+    "schema": "TransfersAnswer",
+    "request": {
+     "method": "GET",
+     "path": "/v1/chains/1/addresses/0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1/transfers?kind=erc20&limit=2"
+    },
+    "response": {
+     "status": 200,
+     "headers": {
+      "cache-control": "no-store",
+      "x-request-id": "req_8"
+     },
+     "body": {
+      "api_version": "chain-history/1-proposed",
+      "data": [
+       {
+        "id": "1-101-0-0-0",
+        "kind": "erc20",
+        "direction": "out",
+        "block_number": "101",
+        "block_hash": "0x0d49ebcb8a915081068eb629dda48b61eb1549b40cf7886501a6e6eb59339abb",
+        "timestamp": "1600001212",
+        "transaction_hash": "0x451a3b4f7de5374b1835f9eccc154969d4b09cff39164f9b4896aa31a3110616",
+        "transaction_index": "0",
+        "log_index": "0",
+        "sub_index": "0",
+        "token": "0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3",
+        "token_id": null,
+        "from": "0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+        "to": "0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2",
+        "amount": "115792089237316195423570985008687907853269984665640564039457584007913129639935"
+       },
+       {
+        "id": "1-101-0-1-0",
+        "kind": "erc20",
+        "direction": "self",
+        "block_number": "101",
+        "block_hash": "0x0d49ebcb8a915081068eb629dda48b61eb1549b40cf7886501a6e6eb59339abb",
+        "timestamp": "1600001212",
+        "transaction_hash": "0x451a3b4f7de5374b1835f9eccc154969d4b09cff39164f9b4896aa31a3110616",
+        "transaction_index": "0",
+        "log_index": "1",
+        "sub_index": "0",
+        "token": "0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3",
+        "token_id": null,
+        "from": "0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+        "to": "0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+        "amount": "7"
+       }
+      ],
+      "page": {
+       "limit": "2",
+       "searched": null,
+       "next_cursor": "eyJxIjoiW1wiYWRkcmVzc2VzXCIsXCIweGExYTFhMWExYTFhMWExYTFhMWExYTFhMWExYTFhMWExYTFhMWExYTFcIixbXCJraW5kXCIsXCJlcmMyMFwiXV0iLCJjIjoiMSIsInMiOiJzY29wZV9hIiwiZyI6MSwidCI6MTAwMCwibyI6MiwiZSI6MTc5ODg5MjEwMDAwMH0.fd452c29716895034cc14624b3e6c765",
+       "cursor_expires_at": "2027-01-02T12:15:00.000Z"
+      },
+      "meta": {
+       "chain_id": "1",
+       "caip2": "eip155:1",
+       "generation": "gen_1",
+       "checkpoint": {
+        "number": "1000",
+        "hash": "0x08dab5130672e331d73b68e2107a64730eb44bbaa548090aea2a97595c988498"
+       },
+       "finality": {
+        "method": "finalized_tag",
+        "rollup_notion": null,
+        "policy_version": "1"
+       },
+       "observed_at": "2027-01-02T12:00:00.000Z",
+       "request_id": "req_8",
+       "usage": {
+        "charged": true,
+        "units": "1"
+       }
+      }
+     }
+    }
+   },
+   {
+    "name": "transfers, next page at the same checkpoint",
+    "schema": "TransfersAnswer",
+    "request": {
+     "method": "GET",
+     "path": "/v1/chains/1/addresses/0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1/transfers?kind=erc20&limit=2&cursor=eyJxIjoiW1wiYWRkcmVzc2VzXCIsXCIweGExYTFhMWExYTFhMWExYTFhMWExYTFhMWExYTFhMWExYTFhMWExYTFcIixbXCJraW5kXCIsXCJlcmMyMFwiXV0iLCJjIjoiMSIsInMiOiJzY29wZV9hIiwiZyI6MSwidCI6MTAwMCwibyI6MiwiZSI6MTc5ODg5MjEwMDAwMH0.fd452c29716895034cc14624b3e6c765"
+    },
+    "response": {
+     "status": 200,
+     "headers": {
+      "cache-control": "no-store",
+      "x-request-id": "req_9"
+     },
+     "body": {
+      "api_version": "chain-history/1-proposed",
+      "data": [
+       {
+        "id": "1-499-0-0-0",
+        "kind": "erc20",
+        "direction": "out",
+        "block_number": "499",
+        "block_hash": "0x1f7870fb3a77ef8d512721991e47bed0f8505f79b81325630f2a2a773f10a48b",
+        "timestamp": "1600005988",
+        "transaction_hash": "0xdf7d2d84cf74f948fb20635817d8c84a8b0406236c8bb0f5d70410d0be799592",
+        "transaction_index": "0",
+        "log_index": "0",
+        "sub_index": "0",
+        "token": "0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3",
+        "token_id": null,
+        "from": "0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+        "to": "0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2",
+        "amount": "499"
+       },
+       {
+        "id": "1-600-0-0-0",
+        "kind": "erc20",
+        "direction": "in",
+        "block_number": "600",
+        "block_hash": "0x1f8164ce8321667a47db574eadc497b2b49aa42a5f3029434cdf47037e5fd66c",
+        "timestamp": "1600007200",
+        "transaction_hash": "0x9304ab59b666627737b0ed3494cf4eb1d53e7244639ac3631788fdba7b082322",
+        "transaction_index": "0",
+        "log_index": "0",
+        "sub_index": "0",
+        "token": "0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3",
+        "token_id": null,
+        "from": "0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2",
+        "to": "0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+        "amount": "600"
+       }
+      ],
+      "page": {
+       "limit": "2",
+       "searched": {
+        "from": "0",
+        "to": "1000"
+       },
+       "next_cursor": null,
+       "cursor_expires_at": null
+      },
+      "meta": {
+       "chain_id": "1",
+       "caip2": "eip155:1",
+       "generation": "gen_1",
+       "checkpoint": {
+        "number": "1000",
+        "hash": "0x08dab5130672e331d73b68e2107a64730eb44bbaa548090aea2a97595c988498"
+       },
+       "finality": {
+        "method": "finalized_tag",
+        "rollup_notion": null,
+        "policy_version": "1"
+       },
+       "observed_at": "2027-01-02T12:00:00.000Z",
+       "request_id": "req_9",
+       "usage": {
+        "charged": true,
+        "units": "1"
+       }
+      }
+     }
+    }
+   },
+   {
+    "name": "batch with a refused member",
+    "schema": "RpcBatch",
+    "request": {
+     "method": "POST",
+     "path": "/rpc/v1/1",
+     "body": [
+      {
+       "jsonrpc": "2.0",
+       "id": "chain",
+       "method": "eth_chainId",
+       "params": []
+      },
+      {
+       "jsonrpc": "2.0",
+       "id": 7,
+       "method": "eth_getTransactionReceipt",
+       "params": [
+        "0x451a3b4f7de5374b1835f9eccc154969d4b09cff39164f9b4896aa31a3110616"
+       ]
+      },
+      {
+       "jsonrpc": "2.0",
+       "id": "no",
+       "method": "eth_sendRawTransaction",
+       "params": [
+        "0x"
+       ]
+      }
+     ]
+    },
+    "response": {
+     "status": 200,
+     "headers": {
+      "cache-control": "no-store",
+      "x-request-id": "req_10",
+      "x-history-generation": "gen_1",
+      "x-history-checkpoint": "1000:0x08dab5130672e331d73b68e2107a64730eb44bbaa548090aea2a97595c988498",
+      "x-history-units": "0,1,0"
+     },
+     "body": [
+      {
+       "jsonrpc": "2.0",
+       "id": "chain",
+       "result": "0x1"
+      },
+      {
+       "jsonrpc": "2.0",
+       "id": 7,
+       "result": {
+        "transactionHash": "0x451a3b4f7de5374b1835f9eccc154969d4b09cff39164f9b4896aa31a3110616",
+        "blockNumber": "0x65",
+        "blockHash": "0x0d49ebcb8a915081068eb629dda48b61eb1549b40cf7886501a6e6eb59339abb",
+        "transactionIndex": "0x0",
+        "type": "0x2",
+        "status": "0x1",
+        "from": "0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+        "to": "0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3",
+        "contractAddress": null,
+        "gasUsed": "0x5208",
+        "cumulativeGasUsed": "0x5208",
+        "effectiveGasPrice": "0x3b9aca07",
+        "logs": [
+         {
+          "blockNumber": "0x65",
+          "blockHash": "0x0d49ebcb8a915081068eb629dda48b61eb1549b40cf7886501a6e6eb59339abb",
+          "transactionHash": "0x451a3b4f7de5374b1835f9eccc154969d4b09cff39164f9b4896aa31a3110616",
+          "transactionIndex": "0x0",
+          "logIndex": "0x0",
+          "address": "0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3",
+          "topics": [
+           "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+           "0x000000000000000000000000a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+           "0x000000000000000000000000b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2"
+          ],
+          "data": "0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+          "removed": false
+         },
+         {
+          "blockNumber": "0x65",
+          "blockHash": "0x0d49ebcb8a915081068eb629dda48b61eb1549b40cf7886501a6e6eb59339abb",
+          "transactionHash": "0x451a3b4f7de5374b1835f9eccc154969d4b09cff39164f9b4896aa31a3110616",
+          "transactionIndex": "0x0",
+          "logIndex": "0x1",
+          "address": "0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3",
+          "topics": [
+           "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+           "0x000000000000000000000000a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+           "0x000000000000000000000000a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1"
+          ],
+          "data": "0x0000000000000000000000000000000000000000000000000000000000000007",
+          "removed": false
+         }
+        ]
+       }
+      },
+      {
+       "jsonrpc": "2.0",
+       "id": "no",
+       "error": {
+        "code": -32601,
+        "message": "The path or the JSON-RPC method is not in this contract.",
+        "data": {
+         "code": "method_not_supported",
+         "message": "The path or the JSON-RPC method is not in this contract.",
+         "retryable": false,
+         "retry_after_s": null,
+         "missing": [],
+         "checkpoint": null
+        }
+       }
+      }
+     ]
+    }
+   }
+  ],
+  "10": [
+   {
+    "name": "coverage",
+    "schema": "CoverageAnswer",
+    "request": {
+     "method": "GET",
+     "path": "/v1/chains/10/coverage"
+    },
+    "response": {
+     "status": 200,
+     "headers": {
+      "cache-control": "no-store",
+      "x-request-id": "req_1"
+     },
+     "body": {
+      "api_version": "chain-history/1-proposed",
+      "data": {
+       "methods": [
+        {
+         "method": "headers",
+         "status": "complete",
+         "ranges": [
+          {
+           "from": "0",
+           "to": "1000"
+          }
+         ],
+         "gaps": [],
+         "measured": {
+          "basis": "every_block_checked",
+          "independent_source": true,
+          "evidence_id": "ev_4c31e65898fe",
+          "observed_at": "2027-01-02T12:00:00.000Z"
+         }
+        },
+        {
+         "method": "bodies",
+         "status": "complete",
+         "ranges": [
+          {
+           "from": "0",
+           "to": "1000"
+          }
+         ],
+         "gaps": [],
+         "measured": {
+          "basis": "every_block_checked",
+          "independent_source": true,
+          "evidence_id": "ev_b65a7bae2201",
+          "observed_at": "2027-01-02T12:00:00.000Z"
+         }
+        },
+        {
+         "method": "transactions",
+         "status": "partial",
+         "ranges": [
+          {
+           "from": "100",
+           "to": "1000"
+          }
+         ],
+         "gaps": [
+          {
+           "from": "0",
+           "to": "99",
+           "reason": "not_ingested"
+          }
+         ],
+         "measured": {
+          "basis": "every_block_checked",
+          "independent_source": true,
+          "evidence_id": "ev_180de122d87b",
+          "observed_at": "2027-01-02T12:00:00.000Z"
+         }
+        },
+        {
+         "method": "receipts",
+         "status": "partial",
+         "ranges": [
+          {
+           "from": "200",
+           "to": "1000"
+          }
+         ],
+         "gaps": [
+          {
+           "from": "0",
+           "to": "199",
+           "reason": "source_pruned"
+          }
+         ],
+         "measured": {
+          "basis": "every_block_checked",
+          "independent_source": true,
+          "evidence_id": "ev_a8a265d70ccf",
+          "observed_at": "2027-01-02T12:00:00.000Z"
+         }
+        },
+        {
+         "method": "logs",
+         "status": "complete",
+         "ranges": [
+          {
+           "from": "0",
+           "to": "1000"
+          }
+         ],
+         "gaps": [],
+         "measured": {
+          "basis": "every_block_checked",
+          "independent_source": true,
+          "evidence_id": "ev_a6ae31e3645d",
+          "observed_at": "2027-01-02T12:00:00.000Z"
+         }
+        },
+        {
+         "method": "transfers.native",
+         "status": "complete",
+         "ranges": [
+          {
+           "from": "0",
+           "to": "1000"
+          }
+         ],
+         "gaps": [],
+         "measured": {
+          "basis": "every_block_checked",
+          "independent_source": true,
+          "evidence_id": "ev_de7380aaaaab",
+          "observed_at": "2027-01-02T12:00:00.000Z"
+         }
+        },
+        {
+         "method": "transfers.erc20",
+         "status": "complete",
+         "ranges": [
+          {
+           "from": "0",
+           "to": "1000"
+          }
+         ],
+         "gaps": [],
+         "measured": {
+          "basis": "every_block_checked",
+          "independent_source": true,
+          "evidence_id": "ev_0b6efcac33e6",
+          "observed_at": "2027-01-02T12:00:00.000Z"
+         }
+        },
+        {
+         "method": "transfers.erc721",
+         "status": "complete",
+         "ranges": [
+          {
+           "from": "0",
+           "to": "1000"
+          }
+         ],
+         "gaps": [],
+         "measured": {
+          "basis": "every_block_checked",
+          "independent_source": true,
+          "evidence_id": "ev_2451af382732",
+          "observed_at": "2027-01-02T12:00:00.000Z"
+         }
+        },
+        {
+         "method": "transfers.erc1155",
+         "status": "complete",
+         "ranges": [
+          {
+           "from": "0",
+           "to": "1000"
+          }
+         ],
+         "gaps": [],
+         "measured": {
+          "basis": "every_block_checked",
+          "independent_source": true,
+          "evidence_id": "ev_45b98c50119a",
+          "observed_at": "2027-01-02T12:00:00.000Z"
+         }
+        },
+        {
+         "method": "state",
+         "status": "none",
+         "ranges": [],
+         "gaps": [
+          {
+           "from": "0",
+           "to": "1000",
+           "reason": "not_ingested"
+          }
+         ],
+         "measured": null
+        }
+       ],
+       "quote": {
+        "units_per_call": "1",
+        "counted_per": "call",
+        "price": null,
+        "price_reason": "no_tariff_approved"
+       },
+       "cursor_ttl_s": "900",
+       "not_included": [
+        "internal calls",
+        "movements that only a trace shows",
+        "bridge matching",
+        "prices in another currency"
+       ]
+      },
+      "meta": {
+       "chain_id": "10",
+       "caip2": "eip155:10",
+       "generation": "gen_1",
+       "checkpoint": {
+        "number": "1000",
+        "hash": "0xb6c28d5f01eba778aad37c097f18efa3b026582a5a8a33f12b6720ec8b51d2cc"
+       },
+       "finality": {
+        "method": "finalized_tag",
+        "rollup_notion": "l1_finalized",
+        "policy_version": "1"
+       },
+       "observed_at": "2027-01-02T12:00:00.000Z",
+       "request_id": "req_1",
+       "usage": {
+        "charged": false,
+        "units": "0"
+       }
+      }
+     }
+    }
+   },
+   {
+    "name": "first block",
+    "schema": "BlockAnswer",
+    "request": {
+     "method": "GET",
+     "path": "/v1/chains/10/blocks/0"
+    },
+    "response": {
+     "status": 200,
+     "headers": {
+      "cache-control": "no-store",
+      "x-request-id": "req_2"
+     },
+     "body": {
+      "api_version": "chain-history/1-proposed",
+      "data": {
+       "number": "0",
+       "hash": "0x22aee55077069e4b6b2e81ab6141a765179f679dc2c6f377584c1f6be21be844",
+       "parent_hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+       "timestamp": "1600000000",
+       "producer": "0x0000000000000000000000000000000000000000",
+       "gas_limit": "30000000",
+       "gas_used": "0",
+       "base_fee_per_gas": null,
+       "transactions": []
+      },
+      "absence": null,
+      "meta": {
+       "chain_id": "10",
+       "caip2": "eip155:10",
+       "generation": "gen_1",
+       "checkpoint": {
+        "number": "1000",
+        "hash": "0xb6c28d5f01eba778aad37c097f18efa3b026582a5a8a33f12b6720ec8b51d2cc"
+       },
+       "finality": {
+        "method": "finalized_tag",
+        "rollup_notion": "l1_finalized",
+        "policy_version": "1"
+       },
+       "observed_at": "2027-01-02T12:00:00.000Z",
+       "request_id": "req_2",
+       "usage": {
+        "charged": true,
+        "units": "1"
+       }
+      }
+     }
+    }
+   },
+   {
+    "name": "block at the checkpoint",
+    "schema": "BlockAnswer",
+    "request": {
+     "method": "GET",
+     "path": "/v1/chains/10/blocks/1000"
+    },
+    "response": {
+     "status": 200,
+     "headers": {
+      "cache-control": "no-store",
+      "x-request-id": "req_3"
+     },
+     "body": {
+      "api_version": "chain-history/1-proposed",
+      "data": {
+       "number": "1000",
+       "hash": "0xb6c28d5f01eba778aad37c097f18efa3b026582a5a8a33f12b6720ec8b51d2cc",
+       "parent_hash": "0xafa1404df7da78192237908720dd6d2f0eb4c7a7d305b5f3670e60e82497fbfc",
+       "timestamp": "1600012000",
+       "producer": "0x0000000000000000000000000000000000000000",
+       "gas_limit": "30000000",
+       "gas_used": "21000",
+       "base_fee_per_gas": "7",
+       "transactions": [
+        "0xf182bad87a5be1aa5c810ac241012dd2ab9d19a00410b5eba105f08b8e36549e"
+       ]
+      },
+      "absence": null,
+      "meta": {
+       "chain_id": "10",
+       "caip2": "eip155:10",
+       "generation": "gen_1",
+       "checkpoint": {
+        "number": "1000",
+        "hash": "0xb6c28d5f01eba778aad37c097f18efa3b026582a5a8a33f12b6720ec8b51d2cc"
+       },
+       "finality": {
+        "method": "finalized_tag",
+        "rollup_notion": "l1_finalized",
+        "policy_version": "1"
+       },
+       "observed_at": "2027-01-02T12:00:00.000Z",
+       "request_id": "req_3",
+       "usage": {
+        "charged": true,
+        "units": "1"
+       }
+      }
+     }
+    }
+   },
+   {
+    "name": "transaction that creates a contract",
+    "schema": "TransactionAnswer",
+    "request": {
+     "method": "GET",
+     "path": "/v1/chains/10/transactions/0xf182bad87a5be1aa5c810ac241012dd2ab9d19a00410b5eba105f08b8e36549e"
+    },
+    "response": {
+     "status": 200,
+     "headers": {
+      "cache-control": "no-store",
+      "x-request-id": "req_4"
+     },
+     "body": {
+      "api_version": "chain-history/1-proposed",
+      "data": {
+       "hash": "0xf182bad87a5be1aa5c810ac241012dd2ab9d19a00410b5eba105f08b8e36549e",
+       "type": "2",
+       "block_number": "1000",
+       "block_hash": "0xb6c28d5f01eba778aad37c097f18efa3b026582a5a8a33f12b6720ec8b51d2cc",
+       "transaction_index": "0",
+       "from": "0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+       "to": null,
+       "value": "0",
+       "nonce": "1000",
+       "gas_limit": "90000",
+       "gas_price": "1000000007",
+       "input": "0x6001"
+      },
+      "absence": null,
+      "meta": {
+       "chain_id": "10",
+       "caip2": "eip155:10",
+       "generation": "gen_1",
+       "checkpoint": {
+        "number": "1000",
+        "hash": "0xb6c28d5f01eba778aad37c097f18efa3b026582a5a8a33f12b6720ec8b51d2cc"
+       },
+       "finality": {
+        "method": "finalized_tag",
+        "rollup_notion": "l1_finalized",
+        "policy_version": "1"
+       },
+       "observed_at": "2027-01-02T12:00:00.000Z",
+       "request_id": "req_4",
+       "usage": {
+        "charged": true,
+        "units": "1"
+       }
+      }
+     }
+    }
+   },
+   {
+    "name": "receipt with a multi-token event",
+    "schema": "ReceiptAnswer",
+    "request": {
+     "method": "GET",
+     "path": "/v1/chains/10/receipts/0xa3e7e2ff2e5085cdf44f551ca87c170e409aaeb2fd355d12cf6ea82804fe296e"
+    },
+    "response": {
+     "status": 200,
+     "headers": {
+      "cache-control": "no-store",
+      "x-request-id": "req_5"
+     },
+     "body": {
+      "api_version": "chain-history/1-proposed",
+      "data": {
+       "transaction_hash": "0xa3e7e2ff2e5085cdf44f551ca87c170e409aaeb2fd355d12cf6ea82804fe296e",
+       "block_number": "250",
+       "block_hash": "0x56dd557d733fa2a01f4cf58a54c7c0265ac3167e45a13ced26810dbceccd4b4a",
+       "transaction_index": "0",
+       "type": "2",
+       "status": "1",
+       "status_reason": null,
+       "from": "0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2",
+       "to": "0xe5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5",
+       "contract_address": null,
+       "gas_used": "21000",
+       "cumulative_gas_used": "21000",
+       "effective_gas_price": "1000000007",
+       "logs": [
+        {
+         "block_number": "250",
+         "block_hash": "0x56dd557d733fa2a01f4cf58a54c7c0265ac3167e45a13ced26810dbceccd4b4a",
+         "transaction_hash": "0xa3e7e2ff2e5085cdf44f551ca87c170e409aaeb2fd355d12cf6ea82804fe296e",
+         "transaction_index": "0",
+         "log_index": "0",
+         "address": "0xe5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5",
+         "topics": [
+          "0x4be47770dfb7f5ff312ef897368e89f6d2738c24d752d2b3f2c4db98c999df4d",
+          "0x000000000000000000000000b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2",
+          "0x000000000000000000000000b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2",
+          "0x000000000000000000000000a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1"
+         ],
+         "data": "0x01"
+        }
+       ],
+       "chain_fields": {
+        "l1_fee": "12345"
+       }
+      },
+      "absence": null,
+      "meta": {
+       "chain_id": "10",
+       "caip2": "eip155:10",
+       "generation": "gen_1",
+       "checkpoint": {
+        "number": "1000",
+        "hash": "0xb6c28d5f01eba778aad37c097f18efa3b026582a5a8a33f12b6720ec8b51d2cc"
+       },
+       "finality": {
+        "method": "finalized_tag",
+        "rollup_notion": "l1_finalized",
+        "policy_version": "1"
+       },
+       "observed_at": "2027-01-02T12:00:00.000Z",
+       "request_id": "req_5",
+       "usage": {
+        "charged": true,
+        "units": "1"
+       }
+      }
+     }
+    }
+   },
+   {
+    "name": "logs with a topic filter",
+    "schema": "LogsAnswer",
+    "request": {
+     "method": "GET",
+     "path": "/v1/chains/10/logs?from_block=600&to_block=1000&address=0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3&topic0=0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef"
+    },
+    "response": {
+     "status": 200,
+     "headers": {
+      "cache-control": "no-store",
+      "x-request-id": "req_6"
+     },
+     "body": {
+      "api_version": "chain-history/1-proposed",
+      "data": [
+       {
+        "block_number": "600",
+        "block_hash": "0x6ec356296f053ebd4fc2ed4d6f93b78b856b8c35ca8114746b8a717bc6fe4ac2",
+        "transaction_hash": "0x88a220ad682c77c2440c31fa1e9feff59bd70a51edc336420360b15aa2c584af",
+        "transaction_index": "0",
+        "log_index": "0",
+        "address": "0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3",
+        "topics": [
+         "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+         "0x000000000000000000000000b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2",
+         "0x000000000000000000000000a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1"
+        ],
+        "data": "0x0000000000000000000000000000000000000000000000000000000000000258"
+       }
+      ],
+      "page": {
+       "limit": "50",
+       "searched": {
+        "from": "600",
+        "to": "1000"
+       },
+       "next_cursor": null,
+       "cursor_expires_at": null
+      },
+      "meta": {
+       "chain_id": "10",
+       "caip2": "eip155:10",
+       "generation": "gen_1",
+       "checkpoint": {
+        "number": "1000",
+        "hash": "0xb6c28d5f01eba778aad37c097f18efa3b026582a5a8a33f12b6720ec8b51d2cc"
+       },
+       "finality": {
+        "method": "finalized_tag",
+        "rollup_notion": "l1_finalized",
+        "policy_version": "1"
+       },
+       "observed_at": "2027-01-02T12:00:00.000Z",
+       "request_id": "req_6",
+       "usage": {
+        "charged": true,
+        "units": "1"
+       }
+      }
+     }
+    }
+   },
+   {
+    "name": "valid empty page",
+    "schema": "TransfersAnswer",
+    "request": {
+     "method": "GET",
+     "path": "/v1/chains/10/addresses/0x9999999999999999999999999999999999999999/transfers?kind=erc20"
+    },
+    "response": {
+     "status": 200,
+     "headers": {
+      "cache-control": "no-store",
+      "x-request-id": "req_7"
+     },
+     "body": {
+      "api_version": "chain-history/1-proposed",
+      "data": [],
+      "page": {
+       "limit": "50",
+       "searched": {
+        "from": "0",
+        "to": "1000"
+       },
+       "next_cursor": null,
+       "cursor_expires_at": null
+      },
+      "meta": {
+       "chain_id": "10",
+       "caip2": "eip155:10",
+       "generation": "gen_1",
+       "checkpoint": {
+        "number": "1000",
+        "hash": "0xb6c28d5f01eba778aad37c097f18efa3b026582a5a8a33f12b6720ec8b51d2cc"
+       },
+       "finality": {
+        "method": "finalized_tag",
+        "rollup_notion": "l1_finalized",
+        "policy_version": "1"
+       },
+       "observed_at": "2027-01-02T12:00:00.000Z",
+       "request_id": "req_7",
+       "usage": {
+        "charged": true,
+        "units": "1"
+       }
+      }
+     }
+    }
+   },
+   {
+    "name": "transfers with the largest possible amount, first page",
+    "schema": "TransfersAnswer",
+    "request": {
+     "method": "GET",
+     "path": "/v1/chains/10/addresses/0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1/transfers?kind=erc20&limit=2"
+    },
+    "response": {
+     "status": 200,
+     "headers": {
+      "cache-control": "no-store",
+      "x-request-id": "req_8"
+     },
+     "body": {
+      "api_version": "chain-history/1-proposed",
+      "data": [
+       {
+        "id": "10-101-0-0-0",
+        "kind": "erc20",
+        "direction": "out",
+        "block_number": "101",
+        "block_hash": "0x1adc9c6356681178ff93d3f6ab9026eb5af0af0add39f81ae816b4113876d321",
+        "timestamp": "1600001212",
+        "transaction_hash": "0x25d6d5c7b9fa0b476abbc8d84ebaac8c1bc4bc021fa9b5eb40826e7c61081d81",
+        "transaction_index": "0",
+        "log_index": "0",
+        "sub_index": "0",
+        "token": "0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3",
+        "token_id": null,
+        "from": "0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+        "to": "0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2",
+        "amount": "115792089237316195423570985008687907853269984665640564039457584007913129639935"
+       },
+       {
+        "id": "10-101-0-1-0",
+        "kind": "erc20",
+        "direction": "self",
+        "block_number": "101",
+        "block_hash": "0x1adc9c6356681178ff93d3f6ab9026eb5af0af0add39f81ae816b4113876d321",
+        "timestamp": "1600001212",
+        "transaction_hash": "0x25d6d5c7b9fa0b476abbc8d84ebaac8c1bc4bc021fa9b5eb40826e7c61081d81",
+        "transaction_index": "0",
+        "log_index": "1",
+        "sub_index": "0",
+        "token": "0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3",
+        "token_id": null,
+        "from": "0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+        "to": "0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+        "amount": "7"
+       }
+      ],
+      "page": {
+       "limit": "2",
+       "searched": null,
+       "next_cursor": "eyJxIjoiW1wiYWRkcmVzc2VzXCIsXCIweGExYTFhMWExYTFhMWExYTFhMWExYTFhMWExYTFhMWExYTFhMWExYTFcIixbXCJraW5kXCIsXCJlcmMyMFwiXV0iLCJjIjoiMTAiLCJzIjoic2NvcGVfYSIsImciOjEsInQiOjEwMDAsIm8iOjIsImUiOjE3OTg4OTIxMDAwMDB9.99635fad473fb600a5a1a0ba1590a76f",
+       "cursor_expires_at": "2027-01-02T12:15:00.000Z"
+      },
+      "meta": {
+       "chain_id": "10",
+       "caip2": "eip155:10",
+       "generation": "gen_1",
+       "checkpoint": {
+        "number": "1000",
+        "hash": "0xb6c28d5f01eba778aad37c097f18efa3b026582a5a8a33f12b6720ec8b51d2cc"
+       },
+       "finality": {
+        "method": "finalized_tag",
+        "rollup_notion": "l1_finalized",
+        "policy_version": "1"
+       },
+       "observed_at": "2027-01-02T12:00:00.000Z",
+       "request_id": "req_8",
+       "usage": {
+        "charged": true,
+        "units": "1"
+       }
+      }
+     }
+    }
+   },
+   {
+    "name": "transfers, next page at the same checkpoint",
+    "schema": "TransfersAnswer",
+    "request": {
+     "method": "GET",
+     "path": "/v1/chains/10/addresses/0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1/transfers?kind=erc20&limit=2&cursor=eyJxIjoiW1wiYWRkcmVzc2VzXCIsXCIweGExYTFhMWExYTFhMWExYTFhMWExYTFhMWExYTFhMWExYTFhMWExYTFcIixbXCJraW5kXCIsXCJlcmMyMFwiXV0iLCJjIjoiMTAiLCJzIjoic2NvcGVfYSIsImciOjEsInQiOjEwMDAsIm8iOjIsImUiOjE3OTg4OTIxMDAwMDB9.99635fad473fb600a5a1a0ba1590a76f"
+    },
+    "response": {
+     "status": 200,
+     "headers": {
+      "cache-control": "no-store",
+      "x-request-id": "req_9"
+     },
+     "body": {
+      "api_version": "chain-history/1-proposed",
+      "data": [
+       {
+        "id": "10-499-0-0-0",
+        "kind": "erc20",
+        "direction": "out",
+        "block_number": "499",
+        "block_hash": "0x43954ec7f103b2c7b7e18b23f8e01291d87fbbc43e7a64fbf490e6912112c57b",
+        "timestamp": "1600005988",
+        "transaction_hash": "0x4e6f1bbffe18f21dbc4b163b8d1b61a7fcfd58dae41d7328ff5528fee5b02711",
+        "transaction_index": "0",
+        "log_index": "0",
+        "sub_index": "0",
+        "token": "0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3",
+        "token_id": null,
+        "from": "0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+        "to": "0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2",
+        "amount": "499"
+       },
+       {
+        "id": "10-600-0-0-0",
+        "kind": "erc20",
+        "direction": "in",
+        "block_number": "600",
+        "block_hash": "0x6ec356296f053ebd4fc2ed4d6f93b78b856b8c35ca8114746b8a717bc6fe4ac2",
+        "timestamp": "1600007200",
+        "transaction_hash": "0x88a220ad682c77c2440c31fa1e9feff59bd70a51edc336420360b15aa2c584af",
+        "transaction_index": "0",
+        "log_index": "0",
+        "sub_index": "0",
+        "token": "0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3",
+        "token_id": null,
+        "from": "0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2",
+        "to": "0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+        "amount": "600"
+       }
+      ],
+      "page": {
+       "limit": "2",
+       "searched": {
+        "from": "0",
+        "to": "1000"
+       },
+       "next_cursor": null,
+       "cursor_expires_at": null
+      },
+      "meta": {
+       "chain_id": "10",
+       "caip2": "eip155:10",
+       "generation": "gen_1",
+       "checkpoint": {
+        "number": "1000",
+        "hash": "0xb6c28d5f01eba778aad37c097f18efa3b026582a5a8a33f12b6720ec8b51d2cc"
+       },
+       "finality": {
+        "method": "finalized_tag",
+        "rollup_notion": "l1_finalized",
+        "policy_version": "1"
+       },
+       "observed_at": "2027-01-02T12:00:00.000Z",
+       "request_id": "req_9",
+       "usage": {
+        "charged": true,
+        "units": "1"
+       }
+      }
+     }
+    }
+   },
+   {
+    "name": "batch with a refused member",
+    "schema": "RpcBatch",
+    "request": {
+     "method": "POST",
+     "path": "/rpc/v1/10",
+     "body": [
+      {
+       "jsonrpc": "2.0",
+       "id": "chain",
+       "method": "eth_chainId",
+       "params": []
+      },
+      {
+       "jsonrpc": "2.0",
+       "id": 7,
+       "method": "eth_getTransactionReceipt",
+       "params": [
+        "0x25d6d5c7b9fa0b476abbc8d84ebaac8c1bc4bc021fa9b5eb40826e7c61081d81"
+       ]
+      },
+      {
+       "jsonrpc": "2.0",
+       "id": "no",
+       "method": "eth_sendRawTransaction",
+       "params": [
+        "0x"
+       ]
+      }
+     ]
+    },
+    "response": {
+     "status": 200,
+     "headers": {
+      "cache-control": "no-store",
+      "x-request-id": "req_10",
+      "x-history-generation": "gen_1",
+      "x-history-checkpoint": "1000:0xb6c28d5f01eba778aad37c097f18efa3b026582a5a8a33f12b6720ec8b51d2cc",
+      "x-history-units": "0,0,0"
+     },
+     "body": [
+      {
+       "jsonrpc": "2.0",
+       "id": "chain",
+       "result": "0xa"
+      },
+      {
+       "jsonrpc": "2.0",
+       "id": 7,
+       "error": {
+        "code": -32002,
+        "message": "Part of what was asked is outside the measured ranges. The answer is unknown, not empty.",
+        "data": {
+         "code": "history_unavailable",
+         "message": "Part of what was asked is outside the measured ranges. The answer is unknown, not empty.",
+         "retryable": false,
+         "retry_after_s": null,
+         "missing": [
+          {
+           "from": "0",
+           "to": "199",
+           "reason": "source_pruned"
+          }
+         ],
+         "checkpoint": {
+          "number": "1000",
+          "hash": "0xb6c28d5f01eba778aad37c097f18efa3b026582a5a8a33f12b6720ec8b51d2cc"
+         }
+        }
+       }
+      },
+      {
+       "jsonrpc": "2.0",
+       "id": "no",
+       "error": {
+        "code": -32601,
+        "message": "The path or the JSON-RPC method is not in this contract.",
+        "data": {
+         "code": "method_not_supported",
+         "message": "The path or the JSON-RPC method is not in this contract.",
+         "retryable": false,
+         "retry_after_s": null,
+         "missing": [],
+         "checkpoint": null
+        }
+       }
+      }
+     ]
+    }
+   }
+  ],
+  "137": [
+   {
+    "name": "coverage",
+    "schema": "CoverageAnswer",
+    "request": {
+     "method": "GET",
+     "path": "/v1/chains/137/coverage"
+    },
+    "response": {
+     "status": 200,
+     "headers": {
+      "cache-control": "no-store",
+      "x-request-id": "req_1"
+     },
+     "body": {
+      "api_version": "chain-history/1-proposed",
+      "data": {
+       "methods": [
+        {
+         "method": "headers",
+         "status": "complete",
+         "ranges": [
+          {
+           "from": "0",
+           "to": "1000"
+          }
+         ],
+         "gaps": [],
+         "measured": {
+          "basis": "every_block_checked",
+          "independent_source": true,
+          "evidence_id": "ev_7b1e4d35d59d",
+          "observed_at": "2027-01-02T12:00:00.000Z"
+         }
+        },
+        {
+         "method": "bodies",
+         "status": "complete",
+         "ranges": [
+          {
+           "from": "0",
+           "to": "1000"
+          }
+         ],
+         "gaps": [],
+         "measured": {
+          "basis": "every_block_checked",
+          "independent_source": true,
+          "evidence_id": "ev_b4466d19a3e0",
+          "observed_at": "2027-01-02T12:00:00.000Z"
+         }
+        },
+        {
+         "method": "transactions",
+         "status": "complete",
+         "ranges": [
+          {
+           "from": "0",
+           "to": "1000"
+          }
+         ],
+         "gaps": [],
+         "measured": {
+          "basis": "every_block_checked",
+          "independent_source": true,
+          "evidence_id": "ev_6148134885c3",
+          "observed_at": "2027-01-02T12:00:00.000Z"
+         }
+        },
+        {
+         "method": "receipts",
+         "status": "complete",
+         "ranges": [
+          {
+           "from": "0",
+           "to": "1000"
+          }
+         ],
+         "gaps": [],
+         "measured": {
+          "basis": "every_block_checked",
+          "independent_source": true,
+          "evidence_id": "ev_77225f70c6d9",
+          "observed_at": "2027-01-02T12:00:00.000Z"
+         }
+        },
+        {
+         "method": "logs",
+         "status": "complete",
+         "ranges": [
+          {
+           "from": "0",
+           "to": "1000"
+          }
+         ],
+         "gaps": [],
+         "measured": {
+          "basis": "every_block_checked",
+          "independent_source": true,
+          "evidence_id": "ev_47e035341d19",
+          "observed_at": "2027-01-02T12:00:00.000Z"
+         }
+        },
+        {
+         "method": "transfers.native",
+         "status": "none",
+         "ranges": [],
+         "gaps": [
+          {
+           "from": "0",
+           "to": "1000",
+           "reason": "no_right"
+          }
+         ],
+         "measured": null
+        },
+        {
+         "method": "transfers.erc20",
+         "status": "complete",
+         "ranges": [
+          {
+           "from": "0",
+           "to": "1000"
+          }
+         ],
+         "gaps": [],
+         "measured": {
+          "basis": "every_block_checked",
+          "independent_source": true,
+          "evidence_id": "ev_f1e97d38d137",
+          "observed_at": "2027-01-02T12:00:00.000Z"
+         }
+        },
+        {
+         "method": "transfers.erc721",
+         "status": "complete",
+         "ranges": [
+          {
+           "from": "0",
+           "to": "1000"
+          }
+         ],
+         "gaps": [],
+         "measured": {
+          "basis": "every_block_checked",
+          "independent_source": true,
+          "evidence_id": "ev_4100a36d885b",
+          "observed_at": "2027-01-02T12:00:00.000Z"
+         }
+        },
+        {
+         "method": "transfers.erc1155",
+         "status": "complete",
+         "ranges": [
+          {
+           "from": "0",
+           "to": "1000"
+          }
+         ],
+         "gaps": [],
+         "measured": {
+          "basis": "every_block_checked",
+          "independent_source": true,
+          "evidence_id": "ev_f5bebd41d2f1",
+          "observed_at": "2027-01-02T12:00:00.000Z"
+         }
+        },
+        {
+         "method": "state",
+         "status": "none",
+         "ranges": [],
+         "gaps": [
+          {
+           "from": "0",
+           "to": "1000",
+           "reason": "not_ingested"
+          }
+         ],
+         "measured": null
+        }
+       ],
+       "quote": {
+        "units_per_call": "1",
+        "counted_per": "call",
+        "price": null,
+        "price_reason": "no_tariff_approved"
+       },
+       "cursor_ttl_s": "900",
+       "not_included": [
+        "internal calls",
+        "movements that only a trace shows",
+        "bridge matching",
+        "prices in another currency"
+       ]
+      },
+      "meta": {
+       "chain_id": "137",
+       "caip2": "eip155:137",
+       "generation": "gen_1",
+       "checkpoint": {
+        "number": "1000",
+        "hash": "0xbff42f67e7b7b5e76233a5aedd77de4d644b44537184bdd6ce90dcb94a2eee1b"
+       },
+       "finality": {
+        "method": "finalized_tag",
+        "rollup_notion": null,
+        "policy_version": "1"
+       },
+       "observed_at": "2027-01-02T12:00:00.000Z",
+       "request_id": "req_1",
+       "usage": {
+        "charged": false,
+        "units": "0"
+       }
+      }
+     }
+    }
+   },
+   {
+    "name": "first block",
+    "schema": "BlockAnswer",
+    "request": {
+     "method": "GET",
+     "path": "/v1/chains/137/blocks/0"
+    },
+    "response": {
+     "status": 200,
+     "headers": {
+      "cache-control": "no-store",
+      "x-request-id": "req_2"
+     },
+     "body": {
+      "api_version": "chain-history/1-proposed",
+      "data": {
+       "number": "0",
+       "hash": "0x5b9551b0eee1293e13b4c901a4120cd4a1c6b19c56eebbef8498ac44f87bb8a1",
+       "parent_hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+       "timestamp": "1600000000",
+       "producer": "0x0000000000000000000000000000000000000000",
+       "gas_limit": "30000000",
+       "gas_used": "0",
+       "base_fee_per_gas": null,
+       "transactions": []
+      },
+      "absence": null,
+      "meta": {
+       "chain_id": "137",
+       "caip2": "eip155:137",
+       "generation": "gen_1",
+       "checkpoint": {
+        "number": "1000",
+        "hash": "0xbff42f67e7b7b5e76233a5aedd77de4d644b44537184bdd6ce90dcb94a2eee1b"
+       },
+       "finality": {
+        "method": "finalized_tag",
+        "rollup_notion": null,
+        "policy_version": "1"
+       },
+       "observed_at": "2027-01-02T12:00:00.000Z",
+       "request_id": "req_2",
+       "usage": {
+        "charged": true,
+        "units": "1"
+       }
+      }
+     }
+    }
+   },
+   {
+    "name": "block at the checkpoint",
+    "schema": "BlockAnswer",
+    "request": {
+     "method": "GET",
+     "path": "/v1/chains/137/blocks/1000"
+    },
+    "response": {
+     "status": 200,
+     "headers": {
+      "cache-control": "no-store",
+      "x-request-id": "req_3"
+     },
+     "body": {
+      "api_version": "chain-history/1-proposed",
+      "data": {
+       "number": "1000",
+       "hash": "0xbff42f67e7b7b5e76233a5aedd77de4d644b44537184bdd6ce90dcb94a2eee1b",
+       "parent_hash": "0xfe82373feb9d077bda1f7be3e8094a14b6821b9406e7132741d26b09224ff7fc",
+       "timestamp": "1600012000",
+       "producer": "0x0000000000000000000000000000000000000000",
+       "gas_limit": "30000000",
+       "gas_used": "21000",
+       "base_fee_per_gas": "7",
+       "transactions": [
+        "0x9a29c984fc2e7d22830155fd115a63ddd19890026cf9d86ca9ae5783d333cb8b"
+       ]
+      },
+      "absence": null,
+      "meta": {
+       "chain_id": "137",
+       "caip2": "eip155:137",
+       "generation": "gen_1",
+       "checkpoint": {
+        "number": "1000",
+        "hash": "0xbff42f67e7b7b5e76233a5aedd77de4d644b44537184bdd6ce90dcb94a2eee1b"
+       },
+       "finality": {
+        "method": "finalized_tag",
+        "rollup_notion": null,
+        "policy_version": "1"
+       },
+       "observed_at": "2027-01-02T12:00:00.000Z",
+       "request_id": "req_3",
+       "usage": {
+        "charged": true,
+        "units": "1"
+       }
+      }
+     }
+    }
+   },
+   {
+    "name": "transaction that creates a contract",
+    "schema": "TransactionAnswer",
+    "request": {
+     "method": "GET",
+     "path": "/v1/chains/137/transactions/0x9a29c984fc2e7d22830155fd115a63ddd19890026cf9d86ca9ae5783d333cb8b"
+    },
+    "response": {
+     "status": 200,
+     "headers": {
+      "cache-control": "no-store",
+      "x-request-id": "req_4"
+     },
+     "body": {
+      "api_version": "chain-history/1-proposed",
+      "data": {
+       "hash": "0x9a29c984fc2e7d22830155fd115a63ddd19890026cf9d86ca9ae5783d333cb8b",
+       "type": "2",
+       "block_number": "1000",
+       "block_hash": "0xbff42f67e7b7b5e76233a5aedd77de4d644b44537184bdd6ce90dcb94a2eee1b",
+       "transaction_index": "0",
+       "from": "0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+       "to": null,
+       "value": "0",
+       "nonce": "1000",
+       "gas_limit": "90000",
+       "gas_price": "1000000007",
+       "input": "0x6001"
+      },
+      "absence": null,
+      "meta": {
+       "chain_id": "137",
+       "caip2": "eip155:137",
+       "generation": "gen_1",
+       "checkpoint": {
+        "number": "1000",
+        "hash": "0xbff42f67e7b7b5e76233a5aedd77de4d644b44537184bdd6ce90dcb94a2eee1b"
+       },
+       "finality": {
+        "method": "finalized_tag",
+        "rollup_notion": null,
+        "policy_version": "1"
+       },
+       "observed_at": "2027-01-02T12:00:00.000Z",
+       "request_id": "req_4",
+       "usage": {
+        "charged": true,
+        "units": "1"
+       }
+      }
+     }
+    }
+   },
+   {
+    "name": "receipt with a multi-token event",
+    "schema": "ReceiptAnswer",
+    "request": {
+     "method": "GET",
+     "path": "/v1/chains/137/receipts/0x69d2d6c9ea9123e7cc14b9810ed207f2aab7aaa83e109ff283b747958842b3ca"
+    },
+    "response": {
+     "status": 200,
+     "headers": {
+      "cache-control": "no-store",
+      "x-request-id": "req_5"
+     },
+     "body": {
+      "api_version": "chain-history/1-proposed",
+      "data": {
+       "transaction_hash": "0x69d2d6c9ea9123e7cc14b9810ed207f2aab7aaa83e109ff283b747958842b3ca",
+       "block_number": "250",
+       "block_hash": "0xfa28b28df7c8e005ae7dd9ecd8be3c8b3d85aba8ecce0263ad83905d9e0ca57a",
+       "transaction_index": "0",
+       "type": "2",
+       "status": "1",
+       "status_reason": null,
+       "from": "0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2",
+       "to": "0xe5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5",
+       "contract_address": null,
+       "gas_used": "21000",
+       "cumulative_gas_used": "21000",
+       "effective_gas_price": "1000000007",
+       "logs": [
+        {
+         "block_number": "250",
+         "block_hash": "0xfa28b28df7c8e005ae7dd9ecd8be3c8b3d85aba8ecce0263ad83905d9e0ca57a",
+         "transaction_hash": "0x69d2d6c9ea9123e7cc14b9810ed207f2aab7aaa83e109ff283b747958842b3ca",
+         "transaction_index": "0",
+         "log_index": "0",
+         "address": "0xe5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5",
+         "topics": [
+          "0x4be47770dfb7f5ff312ef897368e89f6d2738c24d752d2b3f2c4db98c999df4d",
+          "0x000000000000000000000000b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2",
+          "0x000000000000000000000000b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2",
+          "0x000000000000000000000000a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1"
+         ],
+         "data": "0x01"
+        }
+       ],
+       "chain_fields": {}
+      },
+      "absence": null,
+      "meta": {
+       "chain_id": "137",
+       "caip2": "eip155:137",
+       "generation": "gen_1",
+       "checkpoint": {
+        "number": "1000",
+        "hash": "0xbff42f67e7b7b5e76233a5aedd77de4d644b44537184bdd6ce90dcb94a2eee1b"
+       },
+       "finality": {
+        "method": "finalized_tag",
+        "rollup_notion": null,
+        "policy_version": "1"
+       },
+       "observed_at": "2027-01-02T12:00:00.000Z",
+       "request_id": "req_5",
+       "usage": {
+        "charged": true,
+        "units": "1"
+       }
+      }
+     }
+    }
+   },
+   {
+    "name": "logs with a topic filter",
+    "schema": "LogsAnswer",
+    "request": {
+     "method": "GET",
+     "path": "/v1/chains/137/logs?from_block=600&to_block=1000&address=0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3&topic0=0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef"
+    },
+    "response": {
+     "status": 200,
+     "headers": {
+      "cache-control": "no-store",
+      "x-request-id": "req_6"
+     },
+     "body": {
+      "api_version": "chain-history/1-proposed",
+      "data": [
+       {
+        "block_number": "600",
+        "block_hash": "0x4542d31626be42639f2965fdcbf44cd2a6e0b20e96d85c2fed20b88b6eb8ebcb",
+        "transaction_hash": "0x6382e163789d64ada47b16f7105cbc496e315cf11653f4ffbd0832c5c41ea622",
+        "transaction_index": "0",
+        "log_index": "0",
+        "address": "0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3",
+        "topics": [
+         "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+         "0x000000000000000000000000b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2",
+         "0x000000000000000000000000a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1"
+        ],
+        "data": "0x0000000000000000000000000000000000000000000000000000000000000258"
+       }
+      ],
+      "page": {
+       "limit": "50",
+       "searched": {
+        "from": "600",
+        "to": "1000"
+       },
+       "next_cursor": null,
+       "cursor_expires_at": null
+      },
+      "meta": {
+       "chain_id": "137",
+       "caip2": "eip155:137",
+       "generation": "gen_1",
+       "checkpoint": {
+        "number": "1000",
+        "hash": "0xbff42f67e7b7b5e76233a5aedd77de4d644b44537184bdd6ce90dcb94a2eee1b"
+       },
+       "finality": {
+        "method": "finalized_tag",
+        "rollup_notion": null,
+        "policy_version": "1"
+       },
+       "observed_at": "2027-01-02T12:00:00.000Z",
+       "request_id": "req_6",
+       "usage": {
+        "charged": true,
+        "units": "1"
+       }
+      }
+     }
+    }
+   },
+   {
+    "name": "valid empty page",
+    "schema": "TransfersAnswer",
+    "request": {
+     "method": "GET",
+     "path": "/v1/chains/137/addresses/0x9999999999999999999999999999999999999999/transfers?kind=erc20"
+    },
+    "response": {
+     "status": 200,
+     "headers": {
+      "cache-control": "no-store",
+      "x-request-id": "req_7"
+     },
+     "body": {
+      "api_version": "chain-history/1-proposed",
+      "data": [],
+      "page": {
+       "limit": "50",
+       "searched": {
+        "from": "0",
+        "to": "1000"
+       },
+       "next_cursor": null,
+       "cursor_expires_at": null
+      },
+      "meta": {
+       "chain_id": "137",
+       "caip2": "eip155:137",
+       "generation": "gen_1",
+       "checkpoint": {
+        "number": "1000",
+        "hash": "0xbff42f67e7b7b5e76233a5aedd77de4d644b44537184bdd6ce90dcb94a2eee1b"
+       },
+       "finality": {
+        "method": "finalized_tag",
+        "rollup_notion": null,
+        "policy_version": "1"
+       },
+       "observed_at": "2027-01-02T12:00:00.000Z",
+       "request_id": "req_7",
+       "usage": {
+        "charged": true,
+        "units": "1"
+       }
+      }
+     }
+    }
+   },
+   {
+    "name": "transfers with the largest possible amount, first page",
+    "schema": "TransfersAnswer",
+    "request": {
+     "method": "GET",
+     "path": "/v1/chains/137/addresses/0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1/transfers?kind=erc20&limit=2"
+    },
+    "response": {
+     "status": 200,
+     "headers": {
+      "cache-control": "no-store",
+      "x-request-id": "req_8"
+     },
+     "body": {
+      "api_version": "chain-history/1-proposed",
+      "data": [
+       {
+        "id": "137-101-0-0-0",
+        "kind": "erc20",
+        "direction": "out",
+        "block_number": "101",
+        "block_hash": "0xbd118d39130490dfa45b7dfdcaae702333e7c379bd1172568956013b17554592",
+        "timestamp": "1600001212",
+        "transaction_hash": "0x8554b794f89fa3ddbef2e427ed650b56c9214ad1bc862453b0999af6fb4e10a2",
+        "transaction_index": "0",
+        "log_index": "0",
+        "sub_index": "0",
+        "token": "0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3",
+        "token_id": null,
+        "from": "0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+        "to": "0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2",
+        "amount": "115792089237316195423570985008687907853269984665640564039457584007913129639935"
+       },
+       {
+        "id": "137-101-0-1-0",
+        "kind": "erc20",
+        "direction": "self",
+        "block_number": "101",
+        "block_hash": "0xbd118d39130490dfa45b7dfdcaae702333e7c379bd1172568956013b17554592",
+        "timestamp": "1600001212",
+        "transaction_hash": "0x8554b794f89fa3ddbef2e427ed650b56c9214ad1bc862453b0999af6fb4e10a2",
+        "transaction_index": "0",
+        "log_index": "1",
+        "sub_index": "0",
+        "token": "0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3",
+        "token_id": null,
+        "from": "0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+        "to": "0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+        "amount": "7"
+       }
+      ],
+      "page": {
+       "limit": "2",
+       "searched": null,
+       "next_cursor": "eyJxIjoiW1wiYWRkcmVzc2VzXCIsXCIweGExYTFhMWExYTFhMWExYTFhMWExYTFhMWExYTFhMWExYTFhMWExYTFcIixbXCJraW5kXCIsXCJlcmMyMFwiXV0iLCJjIjoiMTM3IiwicyI6InNjb3BlX2EiLCJnIjoxLCJ0IjoxMDAwLCJvIjoyLCJlIjoxNzk4ODkyMTAwMDAwfQ.05d88a8430b5f9267c66c4c135894226",
+       "cursor_expires_at": "2027-01-02T12:15:00.000Z"
+      },
+      "meta": {
+       "chain_id": "137",
+       "caip2": "eip155:137",
+       "generation": "gen_1",
+       "checkpoint": {
+        "number": "1000",
+        "hash": "0xbff42f67e7b7b5e76233a5aedd77de4d644b44537184bdd6ce90dcb94a2eee1b"
+       },
+       "finality": {
+        "method": "finalized_tag",
+        "rollup_notion": null,
+        "policy_version": "1"
+       },
+       "observed_at": "2027-01-02T12:00:00.000Z",
+       "request_id": "req_8",
+       "usage": {
+        "charged": true,
+        "units": "1"
+       }
+      }
+     }
+    }
+   },
+   {
+    "name": "transfers, next page at the same checkpoint",
+    "schema": "TransfersAnswer",
+    "request": {
+     "method": "GET",
+     "path": "/v1/chains/137/addresses/0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1/transfers?kind=erc20&limit=2&cursor=eyJxIjoiW1wiYWRkcmVzc2VzXCIsXCIweGExYTFhMWExYTFhMWExYTFhMWExYTFhMWExYTFhMWExYTFhMWExYTFcIixbXCJraW5kXCIsXCJlcmMyMFwiXV0iLCJjIjoiMTM3IiwicyI6InNjb3BlX2EiLCJnIjoxLCJ0IjoxMDAwLCJvIjoyLCJlIjoxNzk4ODkyMTAwMDAwfQ.05d88a8430b5f9267c66c4c135894226"
+    },
+    "response": {
+     "status": 200,
+     "headers": {
+      "cache-control": "no-store",
+      "x-request-id": "req_9"
+     },
+     "body": {
+      "api_version": "chain-history/1-proposed",
+      "data": [
+       {
+        "id": "137-499-0-0-0",
+        "kind": "erc20",
+        "direction": "out",
+        "block_number": "499",
+        "block_hash": "0x5b26324bc30d0e38281448d201ed41b5098a4e6a745b0c6beef3a49902ce7ce1",
+        "timestamp": "1600005988",
+        "transaction_hash": "0xabe290be54194cdc5dd356803725f1ad53c7d2c8609b8149216dc125ddb164cc",
+        "transaction_index": "0",
+        "log_index": "0",
+        "sub_index": "0",
+        "token": "0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3",
+        "token_id": null,
+        "from": "0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+        "to": "0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2",
+        "amount": "499"
+       },
+       {
+        "id": "137-600-0-0-0",
+        "kind": "erc20",
+        "direction": "in",
+        "block_number": "600",
+        "block_hash": "0x4542d31626be42639f2965fdcbf44cd2a6e0b20e96d85c2fed20b88b6eb8ebcb",
+        "timestamp": "1600007200",
+        "transaction_hash": "0x6382e163789d64ada47b16f7105cbc496e315cf11653f4ffbd0832c5c41ea622",
+        "transaction_index": "0",
+        "log_index": "0",
+        "sub_index": "0",
+        "token": "0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3",
+        "token_id": null,
+        "from": "0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2",
+        "to": "0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+        "amount": "600"
+       }
+      ],
+      "page": {
+       "limit": "2",
+       "searched": {
+        "from": "0",
+        "to": "1000"
+       },
+       "next_cursor": null,
+       "cursor_expires_at": null
+      },
+      "meta": {
+       "chain_id": "137",
+       "caip2": "eip155:137",
+       "generation": "gen_1",
+       "checkpoint": {
+        "number": "1000",
+        "hash": "0xbff42f67e7b7b5e76233a5aedd77de4d644b44537184bdd6ce90dcb94a2eee1b"
+       },
+       "finality": {
+        "method": "finalized_tag",
+        "rollup_notion": null,
+        "policy_version": "1"
+       },
+       "observed_at": "2027-01-02T12:00:00.000Z",
+       "request_id": "req_9",
+       "usage": {
+        "charged": true,
+        "units": "1"
+       }
+      }
+     }
+    }
+   },
+   {
+    "name": "batch with a refused member",
+    "schema": "RpcBatch",
+    "request": {
+     "method": "POST",
+     "path": "/rpc/v1/137",
+     "body": [
+      {
+       "jsonrpc": "2.0",
+       "id": "chain",
+       "method": "eth_chainId",
+       "params": []
+      },
+      {
+       "jsonrpc": "2.0",
+       "id": 7,
+       "method": "eth_getTransactionReceipt",
+       "params": [
+        "0x8554b794f89fa3ddbef2e427ed650b56c9214ad1bc862453b0999af6fb4e10a2"
+       ]
+      },
+      {
+       "jsonrpc": "2.0",
+       "id": "no",
+       "method": "eth_sendRawTransaction",
+       "params": [
+        "0x"
+       ]
+      }
+     ]
+    },
+    "response": {
+     "status": 200,
+     "headers": {
+      "cache-control": "no-store",
+      "x-request-id": "req_10",
+      "x-history-generation": "gen_1",
+      "x-history-checkpoint": "1000:0xbff42f67e7b7b5e76233a5aedd77de4d644b44537184bdd6ce90dcb94a2eee1b",
+      "x-history-units": "0,1,0"
+     },
+     "body": [
+      {
+       "jsonrpc": "2.0",
+       "id": "chain",
+       "result": "0x89"
+      },
+      {
+       "jsonrpc": "2.0",
+       "id": 7,
+       "result": {
+        "transactionHash": "0x8554b794f89fa3ddbef2e427ed650b56c9214ad1bc862453b0999af6fb4e10a2",
+        "blockNumber": "0x65",
+        "blockHash": "0xbd118d39130490dfa45b7dfdcaae702333e7c379bd1172568956013b17554592",
+        "transactionIndex": "0x0",
+        "type": "0x2",
+        "status": "0x1",
+        "from": "0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+        "to": "0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3",
+        "contractAddress": null,
+        "gasUsed": "0x5208",
+        "cumulativeGasUsed": "0x5208",
+        "effectiveGasPrice": "0x3b9aca07",
+        "logs": [
+         {
+          "blockNumber": "0x65",
+          "blockHash": "0xbd118d39130490dfa45b7dfdcaae702333e7c379bd1172568956013b17554592",
+          "transactionHash": "0x8554b794f89fa3ddbef2e427ed650b56c9214ad1bc862453b0999af6fb4e10a2",
+          "transactionIndex": "0x0",
+          "logIndex": "0x0",
+          "address": "0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3",
+          "topics": [
+           "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+           "0x000000000000000000000000a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+           "0x000000000000000000000000b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2"
+          ],
+          "data": "0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+          "removed": false
+         },
+         {
+          "blockNumber": "0x65",
+          "blockHash": "0xbd118d39130490dfa45b7dfdcaae702333e7c379bd1172568956013b17554592",
+          "transactionHash": "0x8554b794f89fa3ddbef2e427ed650b56c9214ad1bc862453b0999af6fb4e10a2",
+          "transactionIndex": "0x0",
+          "logIndex": "0x1",
+          "address": "0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3",
+          "topics": [
+           "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+           "0x000000000000000000000000a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+           "0x000000000000000000000000a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1"
+          ],
+          "data": "0x0000000000000000000000000000000000000000000000000000000000000007",
+          "removed": false
+         }
+        ]
+       }
+      },
+      {
+       "jsonrpc": "2.0",
+       "id": "no",
+       "error": {
+        "code": -32601,
+        "message": "The path or the JSON-RPC method is not in this contract.",
+        "data": {
+         "code": "method_not_supported",
+         "message": "The path or the JSON-RPC method is not in this contract.",
+         "retryable": false,
+         "retry_after_s": null,
+         "missing": [],
+         "checkpoint": null
+        }
+       }
+      }
+     ]
+    }
+   }
+  ],
+  "8453": [
+   {
+    "name": "coverage",
+    "schema": "CoverageAnswer",
+    "request": {
+     "method": "GET",
+     "path": "/v1/chains/8453/coverage"
+    },
+    "response": {
+     "status": 200,
+     "headers": {
+      "cache-control": "no-store",
+      "x-request-id": "req_1"
+     },
+     "body": {
+      "api_version": "chain-history/1-proposed",
+      "data": {
+       "methods": [
+        {
+         "method": "headers",
+         "status": "complete",
+         "ranges": [
+          {
+           "from": "0",
+           "to": "1000"
+          }
+         ],
+         "gaps": [],
+         "measured": {
+          "basis": "every_block_checked",
+          "independent_source": true,
+          "evidence_id": "ev_749e9f594a10",
+          "observed_at": "2027-01-02T12:00:00.000Z"
+         }
+        },
+        {
+         "method": "bodies",
+         "status": "partial",
+         "ranges": [
+          {
+           "from": "0",
+           "to": "899"
+          },
+          {
+           "from": "950",
+           "to": "1000"
+          }
+         ],
+         "gaps": [
+          {
+           "from": "900",
+           "to": "949",
+           "reason": "not_checked"
+          }
+         ],
+         "measured": {
+          "basis": "every_block_checked",
+          "independent_source": true,
+          "evidence_id": "ev_e8ebb79fbdfd",
+          "observed_at": "2027-01-02T12:00:00.000Z"
+         }
+        },
+        {
+         "method": "transactions",
+         "status": "complete",
+         "ranges": [
+          {
+           "from": "0",
+           "to": "1000"
+          }
+         ],
+         "gaps": [],
+         "measured": {
+          "basis": "every_block_checked",
+          "independent_source": true,
+          "evidence_id": "ev_88442d3eec85",
+          "observed_at": "2027-01-02T12:00:00.000Z"
+         }
+        },
+        {
+         "method": "receipts",
+         "status": "complete",
+         "ranges": [
+          {
+           "from": "0",
+           "to": "1000"
+          }
+         ],
+         "gaps": [],
+         "measured": {
+          "basis": "every_block_checked",
+          "independent_source": true,
+          "evidence_id": "ev_d9d3126a6b36",
+          "observed_at": "2027-01-02T12:00:00.000Z"
+         }
+        },
+        {
+         "method": "logs",
+         "status": "partial",
+         "ranges": [
+          {
+           "from": "0",
+           "to": "498"
+          },
+          {
+           "from": "500",
+           "to": "1000"
+          }
+         ],
+         "gaps": [
+          {
+           "from": "499",
+           "to": "499",
+           "reason": "not_checked"
+          }
+         ],
+         "measured": {
+          "basis": "every_block_checked",
+          "independent_source": true,
+          "evidence_id": "ev_6334c5067f67",
+          "observed_at": "2027-01-02T12:00:00.000Z"
+         }
+        },
+        {
+         "method": "transfers.native",
+         "status": "complete",
+         "ranges": [
+          {
+           "from": "0",
+           "to": "1000"
+          }
+         ],
+         "gaps": [],
+         "measured": {
+          "basis": "every_block_checked",
+          "independent_source": true,
+          "evidence_id": "ev_0ce808ac5af8",
+          "observed_at": "2027-01-02T12:00:00.000Z"
+         }
+        },
+        {
+         "method": "transfers.erc20",
+         "status": "complete",
+         "ranges": [
+          {
+           "from": "0",
+           "to": "1000"
+          }
+         ],
+         "gaps": [],
+         "measured": {
+          "basis": "every_block_checked",
+          "independent_source": true,
+          "evidence_id": "ev_834564dec066",
+          "observed_at": "2027-01-02T12:00:00.000Z"
+         }
+        },
+        {
+         "method": "transfers.erc721",
+         "status": "complete",
+         "ranges": [
+          {
+           "from": "0",
+           "to": "1000"
+          }
+         ],
+         "gaps": [],
+         "measured": {
+          "basis": "every_block_checked",
+          "independent_source": true,
+          "evidence_id": "ev_89d37ead2d11",
+          "observed_at": "2027-01-02T12:00:00.000Z"
+         }
+        },
+        {
+         "method": "transfers.erc1155",
+         "status": "partial",
+         "ranges": [
+          {
+           "from": "0",
+           "to": "299"
+          },
+          {
+           "from": "400",
+           "to": "1000"
+          }
+         ],
+         "gaps": [
+          {
+           "from": "300",
+           "to": "399",
+           "reason": "sources_disagree"
+          }
+         ],
+         "measured": {
+          "basis": "every_block_checked",
+          "independent_source": true,
+          "evidence_id": "ev_99c2af08a7fc",
+          "observed_at": "2027-01-02T12:00:00.000Z"
+         }
+        },
+        {
+         "method": "state",
+         "status": "none",
+         "ranges": [],
+         "gaps": [
+          {
+           "from": "0",
+           "to": "1000",
+           "reason": "not_ingested"
+          }
+         ],
+         "measured": null
+        }
+       ],
+       "quote": {
+        "units_per_call": "1",
+        "counted_per": "call",
+        "price": null,
+        "price_reason": "no_tariff_approved"
+       },
+       "cursor_ttl_s": "900",
+       "not_included": [
+        "internal calls",
+        "movements that only a trace shows",
+        "bridge matching",
+        "prices in another currency"
+       ]
+      },
+      "meta": {
+       "chain_id": "8453",
+       "caip2": "eip155:8453",
+       "generation": "gen_1",
+       "checkpoint": {
+        "number": "1000",
+        "hash": "0x02f3bfcdb20d0b50c36b5b532759e2f62d74567dcc02fd946bcb2201f38c6bb8"
+       },
+       "finality": {
+        "method": "finalized_tag",
+        "rollup_notion": "l1_finalized",
+        "policy_version": "1"
+       },
+       "observed_at": "2027-01-02T12:00:00.000Z",
+       "request_id": "req_1",
+       "usage": {
+        "charged": false,
+        "units": "0"
+       }
+      }
+     }
+    }
+   },
+   {
+    "name": "first block",
+    "schema": "BlockAnswer",
+    "request": {
+     "method": "GET",
+     "path": "/v1/chains/8453/blocks/0"
+    },
+    "response": {
+     "status": 200,
+     "headers": {
+      "cache-control": "no-store",
+      "x-request-id": "req_2"
+     },
+     "body": {
+      "api_version": "chain-history/1-proposed",
+      "data": {
+       "number": "0",
+       "hash": "0x03954aea5b55e289267e42bc806b560e2d7ac84c075e27234a63d30fd0e5c86a",
+       "parent_hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+       "timestamp": "1600000000",
+       "producer": "0x0000000000000000000000000000000000000000",
+       "gas_limit": "30000000",
+       "gas_used": "0",
+       "base_fee_per_gas": null,
+       "transactions": []
+      },
+      "absence": null,
+      "meta": {
+       "chain_id": "8453",
+       "caip2": "eip155:8453",
+       "generation": "gen_1",
+       "checkpoint": {
+        "number": "1000",
+        "hash": "0x02f3bfcdb20d0b50c36b5b532759e2f62d74567dcc02fd946bcb2201f38c6bb8"
+       },
+       "finality": {
+        "method": "finalized_tag",
+        "rollup_notion": "l1_finalized",
+        "policy_version": "1"
+       },
+       "observed_at": "2027-01-02T12:00:00.000Z",
+       "request_id": "req_2",
+       "usage": {
+        "charged": true,
+        "units": "1"
+       }
+      }
+     }
+    }
+   },
+   {
+    "name": "block at the checkpoint",
+    "schema": "BlockAnswer",
+    "request": {
+     "method": "GET",
+     "path": "/v1/chains/8453/blocks/1000"
+    },
+    "response": {
+     "status": 200,
+     "headers": {
+      "cache-control": "no-store",
+      "x-request-id": "req_3"
+     },
+     "body": {
+      "api_version": "chain-history/1-proposed",
+      "data": {
+       "number": "1000",
+       "hash": "0x02f3bfcdb20d0b50c36b5b532759e2f62d74567dcc02fd946bcb2201f38c6bb8",
+       "parent_hash": "0x983b630aef3f740cd8b8a1580a46f95d1e76c8e2786964b87abfc5c9824f510e",
+       "timestamp": "1600012000",
+       "producer": "0x0000000000000000000000000000000000000000",
+       "gas_limit": "30000000",
+       "gas_used": "21000",
+       "base_fee_per_gas": "7",
+       "transactions": [
+        "0xfb0a78a8e78206f19f9a54852ceb98f8e99b97b70ca6aa0b6edcd281b77c7721"
+       ]
+      },
+      "absence": null,
+      "meta": {
+       "chain_id": "8453",
+       "caip2": "eip155:8453",
+       "generation": "gen_1",
+       "checkpoint": {
+        "number": "1000",
+        "hash": "0x02f3bfcdb20d0b50c36b5b532759e2f62d74567dcc02fd946bcb2201f38c6bb8"
+       },
+       "finality": {
+        "method": "finalized_tag",
+        "rollup_notion": "l1_finalized",
+        "policy_version": "1"
+       },
+       "observed_at": "2027-01-02T12:00:00.000Z",
+       "request_id": "req_3",
+       "usage": {
+        "charged": true,
+        "units": "1"
+       }
+      }
+     }
+    }
+   },
+   {
+    "name": "transaction that creates a contract",
+    "schema": "TransactionAnswer",
+    "request": {
+     "method": "GET",
+     "path": "/v1/chains/8453/transactions/0xfb0a78a8e78206f19f9a54852ceb98f8e99b97b70ca6aa0b6edcd281b77c7721"
+    },
+    "response": {
+     "status": 200,
+     "headers": {
+      "cache-control": "no-store",
+      "x-request-id": "req_4"
+     },
+     "body": {
+      "api_version": "chain-history/1-proposed",
+      "data": {
+       "hash": "0xfb0a78a8e78206f19f9a54852ceb98f8e99b97b70ca6aa0b6edcd281b77c7721",
+       "type": "2",
+       "block_number": "1000",
+       "block_hash": "0x02f3bfcdb20d0b50c36b5b532759e2f62d74567dcc02fd946bcb2201f38c6bb8",
+       "transaction_index": "0",
+       "from": "0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+       "to": null,
+       "value": "0",
+       "nonce": "1000",
+       "gas_limit": "90000",
+       "gas_price": "1000000007",
+       "input": "0x6001"
+      },
+      "absence": null,
+      "meta": {
+       "chain_id": "8453",
+       "caip2": "eip155:8453",
+       "generation": "gen_1",
+       "checkpoint": {
+        "number": "1000",
+        "hash": "0x02f3bfcdb20d0b50c36b5b532759e2f62d74567dcc02fd946bcb2201f38c6bb8"
+       },
+       "finality": {
+        "method": "finalized_tag",
+        "rollup_notion": "l1_finalized",
+        "policy_version": "1"
+       },
+       "observed_at": "2027-01-02T12:00:00.000Z",
+       "request_id": "req_4",
+       "usage": {
+        "charged": true,
+        "units": "1"
+       }
+      }
+     }
+    }
+   },
+   {
+    "name": "receipt with a multi-token event",
+    "schema": "ReceiptAnswer",
+    "request": {
+     "method": "GET",
+     "path": "/v1/chains/8453/receipts/0x0de5f31747ca9e53ee40acbfeb3215b8b33fdae83e5d57f0a9319cb7dd3b2793"
+    },
+    "response": {
+     "status": 200,
+     "headers": {
+      "cache-control": "no-store",
+      "x-request-id": "req_5"
+     },
+     "body": {
+      "api_version": "chain-history/1-proposed",
+      "data": {
+       "transaction_hash": "0x0de5f31747ca9e53ee40acbfeb3215b8b33fdae83e5d57f0a9319cb7dd3b2793",
+       "block_number": "250",
+       "block_hash": "0x6dd549df05dc8801f50306add4919479601f83b67414c53d79e0158413b1bfdb",
+       "transaction_index": "0",
+       "type": "2",
+       "status": "1",
+       "status_reason": null,
+       "from": "0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2",
+       "to": "0xe5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5",
+       "contract_address": null,
+       "gas_used": "21000",
+       "cumulative_gas_used": "21000",
+       "effective_gas_price": "1000000007",
+       "logs": [
+        {
+         "block_number": "250",
+         "block_hash": "0x6dd549df05dc8801f50306add4919479601f83b67414c53d79e0158413b1bfdb",
+         "transaction_hash": "0x0de5f31747ca9e53ee40acbfeb3215b8b33fdae83e5d57f0a9319cb7dd3b2793",
+         "transaction_index": "0",
+         "log_index": "0",
+         "address": "0xe5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5",
+         "topics": [
+          "0x4be47770dfb7f5ff312ef897368e89f6d2738c24d752d2b3f2c4db98c999df4d",
+          "0x000000000000000000000000b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2",
+          "0x000000000000000000000000b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2",
+          "0x000000000000000000000000a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1"
+         ],
+         "data": "0x01"
+        }
+       ],
+       "chain_fields": {
+        "l1_fee": "12345"
+       }
+      },
+      "absence": null,
+      "meta": {
+       "chain_id": "8453",
+       "caip2": "eip155:8453",
+       "generation": "gen_1",
+       "checkpoint": {
+        "number": "1000",
+        "hash": "0x02f3bfcdb20d0b50c36b5b532759e2f62d74567dcc02fd946bcb2201f38c6bb8"
+       },
+       "finality": {
+        "method": "finalized_tag",
+        "rollup_notion": "l1_finalized",
+        "policy_version": "1"
+       },
+       "observed_at": "2027-01-02T12:00:00.000Z",
+       "request_id": "req_5",
+       "usage": {
+        "charged": true,
+        "units": "1"
+       }
+      }
+     }
+    }
+   },
+   {
+    "name": "logs with a topic filter",
+    "schema": "LogsAnswer",
+    "request": {
+     "method": "GET",
+     "path": "/v1/chains/8453/logs?from_block=600&to_block=1000&address=0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3&topic0=0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef"
+    },
+    "response": {
+     "status": 200,
+     "headers": {
+      "cache-control": "no-store",
+      "x-request-id": "req_6"
+     },
+     "body": {
+      "api_version": "chain-history/1-proposed",
+      "data": [
+       {
+        "block_number": "600",
+        "block_hash": "0xf5748bf5208fd5c86a5e49b3e7d4af1743511f739e2e5c4fb3b7ff01c2fb2fa8",
+        "transaction_hash": "0x2abd03c7b978e5c298241f851ccf4c71f31525ad80bbabd5d48d37728861de6d",
+        "transaction_index": "0",
+        "log_index": "0",
+        "address": "0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3",
+        "topics": [
+         "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+         "0x000000000000000000000000b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2",
+         "0x000000000000000000000000a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1"
+        ],
+        "data": "0x0000000000000000000000000000000000000000000000000000000000000258"
+       }
+      ],
+      "page": {
+       "limit": "50",
+       "searched": {
+        "from": "600",
+        "to": "1000"
+       },
+       "next_cursor": null,
+       "cursor_expires_at": null
+      },
+      "meta": {
+       "chain_id": "8453",
+       "caip2": "eip155:8453",
+       "generation": "gen_1",
+       "checkpoint": {
+        "number": "1000",
+        "hash": "0x02f3bfcdb20d0b50c36b5b532759e2f62d74567dcc02fd946bcb2201f38c6bb8"
+       },
+       "finality": {
+        "method": "finalized_tag",
+        "rollup_notion": "l1_finalized",
+        "policy_version": "1"
+       },
+       "observed_at": "2027-01-02T12:00:00.000Z",
+       "request_id": "req_6",
+       "usage": {
+        "charged": true,
+        "units": "1"
+       }
+      }
+     }
+    }
+   },
+   {
+    "name": "valid empty page",
+    "schema": "TransfersAnswer",
+    "request": {
+     "method": "GET",
+     "path": "/v1/chains/8453/addresses/0x9999999999999999999999999999999999999999/transfers?kind=erc20"
+    },
+    "response": {
+     "status": 200,
+     "headers": {
+      "cache-control": "no-store",
+      "x-request-id": "req_7"
+     },
+     "body": {
+      "api_version": "chain-history/1-proposed",
+      "data": [],
+      "page": {
+       "limit": "50",
+       "searched": {
+        "from": "0",
+        "to": "1000"
+       },
+       "next_cursor": null,
+       "cursor_expires_at": null
+      },
+      "meta": {
+       "chain_id": "8453",
+       "caip2": "eip155:8453",
+       "generation": "gen_1",
+       "checkpoint": {
+        "number": "1000",
+        "hash": "0x02f3bfcdb20d0b50c36b5b532759e2f62d74567dcc02fd946bcb2201f38c6bb8"
+       },
+       "finality": {
+        "method": "finalized_tag",
+        "rollup_notion": "l1_finalized",
+        "policy_version": "1"
+       },
+       "observed_at": "2027-01-02T12:00:00.000Z",
+       "request_id": "req_7",
+       "usage": {
+        "charged": true,
+        "units": "1"
+       }
+      }
+     }
+    }
+   },
+   {
+    "name": "transfers with the largest possible amount, first page",
+    "schema": "TransfersAnswer",
+    "request": {
+     "method": "GET",
+     "path": "/v1/chains/8453/addresses/0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1/transfers?kind=erc20&limit=2"
+    },
+    "response": {
+     "status": 200,
+     "headers": {
+      "cache-control": "no-store",
+      "x-request-id": "req_8"
+     },
+     "body": {
+      "api_version": "chain-history/1-proposed",
+      "data": [
+       {
+        "id": "8453-101-0-0-0",
+        "kind": "erc20",
+        "direction": "out",
+        "block_number": "101",
+        "block_hash": "0xd011bd9d34ea142ffa3ee4aa7a504a0a7fcd75c6fb03c67cb2ce7ad481da3c7d",
+        "timestamp": "1600001212",
+        "transaction_hash": "0xdd6dbc283c4de981f989ebb4a8e12d97eedcac28af81d4b548555ddde15580f7",
+        "transaction_index": "0",
+        "log_index": "0",
+        "sub_index": "0",
+        "token": "0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3",
+        "token_id": null,
+        "from": "0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+        "to": "0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2",
+        "amount": "115792089237316195423570985008687907853269984665640564039457584007913129639935"
+       },
+       {
+        "id": "8453-101-0-1-0",
+        "kind": "erc20",
+        "direction": "self",
+        "block_number": "101",
+        "block_hash": "0xd011bd9d34ea142ffa3ee4aa7a504a0a7fcd75c6fb03c67cb2ce7ad481da3c7d",
+        "timestamp": "1600001212",
+        "transaction_hash": "0xdd6dbc283c4de981f989ebb4a8e12d97eedcac28af81d4b548555ddde15580f7",
+        "transaction_index": "0",
+        "log_index": "1",
+        "sub_index": "0",
+        "token": "0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3",
+        "token_id": null,
+        "from": "0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+        "to": "0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+        "amount": "7"
+       }
+      ],
+      "page": {
+       "limit": "2",
+       "searched": null,
+       "next_cursor": "eyJxIjoiW1wiYWRkcmVzc2VzXCIsXCIweGExYTFhMWExYTFhMWExYTFhMWExYTFhMWExYTFhMWExYTFhMWExYTFcIixbXCJraW5kXCIsXCJlcmMyMFwiXV0iLCJjIjoiODQ1MyIsInMiOiJzY29wZV9hIiwiZyI6MSwidCI6MTAwMCwibyI6MiwiZSI6MTc5ODg5MjEwMDAwMH0.61354a154a8b0db2db1d288e87028134",
+       "cursor_expires_at": "2027-01-02T12:15:00.000Z"
+      },
+      "meta": {
+       "chain_id": "8453",
+       "caip2": "eip155:8453",
+       "generation": "gen_1",
+       "checkpoint": {
+        "number": "1000",
+        "hash": "0x02f3bfcdb20d0b50c36b5b532759e2f62d74567dcc02fd946bcb2201f38c6bb8"
+       },
+       "finality": {
+        "method": "finalized_tag",
+        "rollup_notion": "l1_finalized",
+        "policy_version": "1"
+       },
+       "observed_at": "2027-01-02T12:00:00.000Z",
+       "request_id": "req_8",
+       "usage": {
+        "charged": true,
+        "units": "1"
+       }
+      }
+     }
+    }
+   },
+   {
+    "name": "transfers, next page at the same checkpoint",
+    "schema": "TransfersAnswer",
+    "request": {
+     "method": "GET",
+     "path": "/v1/chains/8453/addresses/0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1/transfers?kind=erc20&limit=2&cursor=eyJxIjoiW1wiYWRkcmVzc2VzXCIsXCIweGExYTFhMWExYTFhMWExYTFhMWExYTFhMWExYTFhMWExYTFhMWExYTFcIixbXCJraW5kXCIsXCJlcmMyMFwiXV0iLCJjIjoiODQ1MyIsInMiOiJzY29wZV9hIiwiZyI6MSwidCI6MTAwMCwibyI6MiwiZSI6MTc5ODg5MjEwMDAwMH0.61354a154a8b0db2db1d288e87028134"
+    },
+    "response": {
+     "status": 200,
+     "headers": {
+      "cache-control": "no-store",
+      "x-request-id": "req_9"
+     },
+     "body": {
+      "api_version": "chain-history/1-proposed",
+      "data": [
+       {
+        "id": "8453-499-0-0-0",
+        "kind": "erc20",
+        "direction": "out",
+        "block_number": "499",
+        "block_hash": "0xe73c241a32d239b771b441b47c83675d4287d0c05ed79c06ffd3d6646b0027fe",
+        "timestamp": "1600005988",
+        "transaction_hash": "0x5d2e1086ac62f18eb26856111491b0d35b5ef27c509ff19649616b20311f1d48",
+        "transaction_index": "0",
+        "log_index": "0",
+        "sub_index": "0",
+        "token": "0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3",
+        "token_id": null,
+        "from": "0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+        "to": "0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2",
+        "amount": "499"
+       },
+       {
+        "id": "8453-600-0-0-0",
+        "kind": "erc20",
+        "direction": "in",
+        "block_number": "600",
+        "block_hash": "0xf5748bf5208fd5c86a5e49b3e7d4af1743511f739e2e5c4fb3b7ff01c2fb2fa8",
+        "timestamp": "1600007200",
+        "transaction_hash": "0x2abd03c7b978e5c298241f851ccf4c71f31525ad80bbabd5d48d37728861de6d",
+        "transaction_index": "0",
+        "log_index": "0",
+        "sub_index": "0",
+        "token": "0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3",
+        "token_id": null,
+        "from": "0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2",
+        "to": "0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+        "amount": "600"
+       }
+      ],
+      "page": {
+       "limit": "2",
+       "searched": {
+        "from": "0",
+        "to": "1000"
+       },
+       "next_cursor": null,
+       "cursor_expires_at": null
+      },
+      "meta": {
+       "chain_id": "8453",
+       "caip2": "eip155:8453",
+       "generation": "gen_1",
+       "checkpoint": {
+        "number": "1000",
+        "hash": "0x02f3bfcdb20d0b50c36b5b532759e2f62d74567dcc02fd946bcb2201f38c6bb8"
+       },
+       "finality": {
+        "method": "finalized_tag",
+        "rollup_notion": "l1_finalized",
+        "policy_version": "1"
+       },
+       "observed_at": "2027-01-02T12:00:00.000Z",
+       "request_id": "req_9",
+       "usage": {
+        "charged": true,
+        "units": "1"
+       }
+      }
+     }
+    }
+   },
+   {
+    "name": "batch with a refused member",
+    "schema": "RpcBatch",
+    "request": {
+     "method": "POST",
+     "path": "/rpc/v1/8453",
+     "body": [
+      {
+       "jsonrpc": "2.0",
+       "id": "chain",
+       "method": "eth_chainId",
+       "params": []
+      },
+      {
+       "jsonrpc": "2.0",
+       "id": 7,
+       "method": "eth_getTransactionReceipt",
+       "params": [
+        "0xdd6dbc283c4de981f989ebb4a8e12d97eedcac28af81d4b548555ddde15580f7"
+       ]
+      },
+      {
+       "jsonrpc": "2.0",
+       "id": "no",
+       "method": "eth_sendRawTransaction",
+       "params": [
+        "0x"
+       ]
+      }
+     ]
+    },
+    "response": {
+     "status": 200,
+     "headers": {
+      "cache-control": "no-store",
+      "x-request-id": "req_10",
+      "x-history-generation": "gen_1",
+      "x-history-checkpoint": "1000:0x02f3bfcdb20d0b50c36b5b532759e2f62d74567dcc02fd946bcb2201f38c6bb8",
+      "x-history-units": "0,1,0"
+     },
+     "body": [
+      {
+       "jsonrpc": "2.0",
+       "id": "chain",
+       "result": "0x2105"
+      },
+      {
+       "jsonrpc": "2.0",
+       "id": 7,
+       "result": {
+        "transactionHash": "0xdd6dbc283c4de981f989ebb4a8e12d97eedcac28af81d4b548555ddde15580f7",
+        "blockNumber": "0x65",
+        "blockHash": "0xd011bd9d34ea142ffa3ee4aa7a504a0a7fcd75c6fb03c67cb2ce7ad481da3c7d",
+        "transactionIndex": "0x0",
+        "type": "0x2",
+        "status": "0x1",
+        "from": "0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+        "to": "0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3",
+        "contractAddress": null,
+        "gasUsed": "0x5208",
+        "cumulativeGasUsed": "0x5208",
+        "effectiveGasPrice": "0x3b9aca07",
+        "logs": [
+         {
+          "blockNumber": "0x65",
+          "blockHash": "0xd011bd9d34ea142ffa3ee4aa7a504a0a7fcd75c6fb03c67cb2ce7ad481da3c7d",
+          "transactionHash": "0xdd6dbc283c4de981f989ebb4a8e12d97eedcac28af81d4b548555ddde15580f7",
+          "transactionIndex": "0x0",
+          "logIndex": "0x0",
+          "address": "0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3",
+          "topics": [
+           "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+           "0x000000000000000000000000a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+           "0x000000000000000000000000b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2"
+          ],
+          "data": "0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+          "removed": false
+         },
+         {
+          "blockNumber": "0x65",
+          "blockHash": "0xd011bd9d34ea142ffa3ee4aa7a504a0a7fcd75c6fb03c67cb2ce7ad481da3c7d",
+          "transactionHash": "0xdd6dbc283c4de981f989ebb4a8e12d97eedcac28af81d4b548555ddde15580f7",
+          "transactionIndex": "0x0",
+          "logIndex": "0x1",
+          "address": "0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3",
+          "topics": [
+           "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+           "0x000000000000000000000000a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+           "0x000000000000000000000000a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1"
+          ],
+          "data": "0x0000000000000000000000000000000000000000000000000000000000000007",
+          "removed": false
+         }
+        ],
+        "l1Fee": "0x3039"
+       }
+      },
+      {
+       "jsonrpc": "2.0",
+       "id": "no",
+       "error": {
+        "code": -32601,
+        "message": "The path or the JSON-RPC method is not in this contract.",
+        "data": {
+         "code": "method_not_supported",
+         "message": "The path or the JSON-RPC method is not in this contract.",
+         "retryable": false,
+         "retry_after_s": null,
+         "missing": [],
+         "checkpoint": null
+        }
+       }
+      }
+     ]
+    }
+   }
+  ],
+  "42161": [
+   {
+    "name": "coverage",
+    "schema": "CoverageAnswer",
+    "request": {
+     "method": "GET",
+     "path": "/v1/chains/42161/coverage"
+    },
+    "response": {
+     "status": 200,
+     "headers": {
+      "cache-control": "no-store",
+      "x-request-id": "req_1"
+     },
+     "body": {
+      "api_version": "chain-history/1-proposed",
+      "data": {
+       "methods": [
+        {
+         "method": "headers",
+         "status": "complete",
+         "ranges": [
+          {
+           "from": "0",
+           "to": "1000"
+          }
+         ],
+         "gaps": [],
+         "measured": {
+          "basis": "every_block_checked",
+          "independent_source": true,
+          "evidence_id": "ev_4db5468706eb",
+          "observed_at": "2027-01-02T12:00:00.000Z"
+         }
+        },
+        {
+         "method": "bodies",
+         "status": "complete",
+         "ranges": [
+          {
+           "from": "0",
+           "to": "1000"
+          }
+         ],
+         "gaps": [],
+         "measured": {
+          "basis": "every_block_checked",
+          "independent_source": true,
+          "evidence_id": "ev_622cce7fd4b2",
+          "observed_at": "2027-01-02T12:00:00.000Z"
+         }
+        },
+        {
+         "method": "transactions",
+         "status": "complete",
+         "ranges": [
+          {
+           "from": "0",
+           "to": "1000"
+          }
+         ],
+         "gaps": [],
+         "measured": {
+          "basis": "every_block_checked",
+          "independent_source": true,
+          "evidence_id": "ev_ef09767401e3",
+          "observed_at": "2027-01-02T12:00:00.000Z"
+         }
+        },
+        {
+         "method": "receipts",
+         "status": "partial",
+         "ranges": [
+          {
+           "from": "100",
+           "to": "1000"
+          }
+         ],
+         "gaps": [
+          {
+           "from": "0",
+           "to": "99",
+           "reason": "not_ingested"
+          }
+         ],
+         "measured": {
+          "basis": "every_block_checked",
+          "independent_source": true,
+          "evidence_id": "ev_77897f69a328",
+          "observed_at": "2027-01-02T12:00:00.000Z"
+         }
+        },
+        {
+         "method": "logs",
+         "status": "partial",
+         "ranges": [
+          {
+           "from": "100",
+           "to": "1000"
+          }
+         ],
+         "gaps": [
+          {
+           "from": "0",
+           "to": "99",
+           "reason": "not_ingested"
+          }
+         ],
+         "measured": {
+          "basis": "every_block_checked",
+          "independent_source": true,
+          "evidence_id": "ev_5925a0924e71",
+          "observed_at": "2027-01-02T12:00:00.000Z"
+         }
+        },
+        {
+         "method": "transfers.native",
+         "status": "complete",
+         "ranges": [
+          {
+           "from": "0",
+           "to": "1000"
+          }
+         ],
+         "gaps": [],
+         "measured": {
+          "basis": "every_block_checked",
+          "independent_source": true,
+          "evidence_id": "ev_a1150710782f",
+          "observed_at": "2027-01-02T12:00:00.000Z"
+         }
+        },
+        {
+         "method": "transfers.erc20",
+         "status": "complete",
+         "ranges": [
+          {
+           "from": "0",
+           "to": "1000"
+          }
+         ],
+         "gaps": [],
+         "measured": {
+          "basis": "every_block_checked",
+          "independent_source": true,
+          "evidence_id": "ev_2af3e8efbfa8",
+          "observed_at": "2027-01-02T12:00:00.000Z"
+         }
+        },
+        {
+         "method": "transfers.erc721",
+         "status": "complete",
+         "ranges": [
+          {
+           "from": "0",
+           "to": "1000"
+          }
+         ],
+         "gaps": [],
+         "measured": {
+          "basis": "every_block_checked",
+          "independent_source": true,
+          "evidence_id": "ev_48c7e0e19e2d",
+          "observed_at": "2027-01-02T12:00:00.000Z"
+         }
+        },
+        {
+         "method": "transfers.erc1155",
+         "status": "complete",
+         "ranges": [
+          {
+           "from": "0",
+           "to": "1000"
+          }
+         ],
+         "gaps": [],
+         "measured": {
+          "basis": "every_block_checked",
+          "independent_source": true,
+          "evidence_id": "ev_142d1c4dec5d",
+          "observed_at": "2027-01-02T12:00:00.000Z"
+         }
+        },
+        {
+         "method": "state",
+         "status": "none",
+         "ranges": [],
+         "gaps": [
+          {
+           "from": "0",
+           "to": "1000",
+           "reason": "not_ingested"
+          }
+         ],
+         "measured": null
+        }
+       ],
+       "quote": {
+        "units_per_call": "1",
+        "counted_per": "call",
+        "price": null,
+        "price_reason": "no_tariff_approved"
+       },
+       "cursor_ttl_s": "900",
+       "not_included": [
+        "internal calls",
+        "movements that only a trace shows",
+        "bridge matching",
+        "prices in another currency"
+       ]
+      },
+      "meta": {
+       "chain_id": "42161",
+       "caip2": "eip155:42161",
+       "generation": "gen_1",
+       "checkpoint": {
+        "number": "1000",
+        "hash": "0xda032b3afb1ac9180e9e1d285ada497a4d06e6680a063d74149615de2dd7f92e"
+       },
+       "finality": {
+        "method": "finalized_tag",
+        "rollup_notion": "l1_finalized",
+        "policy_version": "1"
+       },
+       "observed_at": "2027-01-02T12:00:00.000Z",
+       "request_id": "req_1",
+       "usage": {
+        "charged": false,
+        "units": "0"
+       }
+      }
+     }
+    }
+   },
+   {
+    "name": "first block",
+    "schema": "BlockAnswer",
+    "request": {
+     "method": "GET",
+     "path": "/v1/chains/42161/blocks/0"
+    },
+    "response": {
+     "status": 200,
+     "headers": {
+      "cache-control": "no-store",
+      "x-request-id": "req_2"
+     },
+     "body": {
+      "api_version": "chain-history/1-proposed",
+      "data": {
+       "number": "0",
+       "hash": "0xfbd794364c0b22a58065161858a041f3afe7c7b189265a28ba47005662fed238",
+       "parent_hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+       "timestamp": "1600000000",
+       "producer": "0x0000000000000000000000000000000000000000",
+       "gas_limit": "30000000",
+       "gas_used": "0",
+       "base_fee_per_gas": null,
+       "transactions": []
+      },
+      "absence": null,
+      "meta": {
+       "chain_id": "42161",
+       "caip2": "eip155:42161",
+       "generation": "gen_1",
+       "checkpoint": {
+        "number": "1000",
+        "hash": "0xda032b3afb1ac9180e9e1d285ada497a4d06e6680a063d74149615de2dd7f92e"
+       },
+       "finality": {
+        "method": "finalized_tag",
+        "rollup_notion": "l1_finalized",
+        "policy_version": "1"
+       },
+       "observed_at": "2027-01-02T12:00:00.000Z",
+       "request_id": "req_2",
+       "usage": {
+        "charged": true,
+        "units": "1"
+       }
+      }
+     }
+    }
+   },
+   {
+    "name": "block at the checkpoint",
+    "schema": "BlockAnswer",
+    "request": {
+     "method": "GET",
+     "path": "/v1/chains/42161/blocks/1000"
+    },
+    "response": {
+     "status": 200,
+     "headers": {
+      "cache-control": "no-store",
+      "x-request-id": "req_3"
+     },
+     "body": {
+      "api_version": "chain-history/1-proposed",
+      "data": {
+       "number": "1000",
+       "hash": "0xda032b3afb1ac9180e9e1d285ada497a4d06e6680a063d74149615de2dd7f92e",
+       "parent_hash": "0xc2c98b8ee583230cd7b9020f083bad10f0fc75163ce2dfbe3f5ad54ea3e46172",
+       "timestamp": "1600012000",
+       "producer": "0x0000000000000000000000000000000000000000",
+       "gas_limit": "30000000",
+       "gas_used": "21000",
+       "base_fee_per_gas": "7",
+       "transactions": [
+        "0x1af122d478fb20465ebf7f2db3a4f2fb37e14ff88aa890b88c34622bc4393c49"
+       ]
+      },
+      "absence": null,
+      "meta": {
+       "chain_id": "42161",
+       "caip2": "eip155:42161",
+       "generation": "gen_1",
+       "checkpoint": {
+        "number": "1000",
+        "hash": "0xda032b3afb1ac9180e9e1d285ada497a4d06e6680a063d74149615de2dd7f92e"
+       },
+       "finality": {
+        "method": "finalized_tag",
+        "rollup_notion": "l1_finalized",
+        "policy_version": "1"
+       },
+       "observed_at": "2027-01-02T12:00:00.000Z",
+       "request_id": "req_3",
+       "usage": {
+        "charged": true,
+        "units": "1"
+       }
+      }
+     }
+    }
+   },
+   {
+    "name": "transaction that creates a contract",
+    "schema": "TransactionAnswer",
+    "request": {
+     "method": "GET",
+     "path": "/v1/chains/42161/transactions/0x1af122d478fb20465ebf7f2db3a4f2fb37e14ff88aa890b88c34622bc4393c49"
+    },
+    "response": {
+     "status": 200,
+     "headers": {
+      "cache-control": "no-store",
+      "x-request-id": "req_4"
+     },
+     "body": {
+      "api_version": "chain-history/1-proposed",
+      "data": {
+       "hash": "0x1af122d478fb20465ebf7f2db3a4f2fb37e14ff88aa890b88c34622bc4393c49",
+       "type": "2",
+       "block_number": "1000",
+       "block_hash": "0xda032b3afb1ac9180e9e1d285ada497a4d06e6680a063d74149615de2dd7f92e",
+       "transaction_index": "0",
+       "from": "0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+       "to": null,
+       "value": "0",
+       "nonce": "1000",
+       "gas_limit": "90000",
+       "gas_price": "1000000007",
+       "input": "0x6001"
+      },
+      "absence": null,
+      "meta": {
+       "chain_id": "42161",
+       "caip2": "eip155:42161",
+       "generation": "gen_1",
+       "checkpoint": {
+        "number": "1000",
+        "hash": "0xda032b3afb1ac9180e9e1d285ada497a4d06e6680a063d74149615de2dd7f92e"
+       },
+       "finality": {
+        "method": "finalized_tag",
+        "rollup_notion": "l1_finalized",
+        "policy_version": "1"
+       },
+       "observed_at": "2027-01-02T12:00:00.000Z",
+       "request_id": "req_4",
+       "usage": {
+        "charged": true,
+        "units": "1"
+       }
+      }
+     }
+    }
+   },
+   {
+    "name": "receipt with a multi-token event",
+    "schema": "ReceiptAnswer",
+    "request": {
+     "method": "GET",
+     "path": "/v1/chains/42161/receipts/0xc77a66b1094ca162a2520872464335ab22808a9b7faf52aff4bb7c9095035655"
+    },
+    "response": {
+     "status": 200,
+     "headers": {
+      "cache-control": "no-store",
+      "x-request-id": "req_5"
+     },
+     "body": {
+      "api_version": "chain-history/1-proposed",
+      "data": {
+       "transaction_hash": "0xc77a66b1094ca162a2520872464335ab22808a9b7faf52aff4bb7c9095035655",
+       "block_number": "250",
+       "block_hash": "0x0c65095a53c5cd7b57894dccec4addc69bfd27d8ef96ec18a864152cffd13655",
+       "transaction_index": "0",
+       "type": "2",
+       "status": "1",
+       "status_reason": null,
+       "from": "0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2",
+       "to": "0xe5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5",
+       "contract_address": null,
+       "gas_used": "21000",
+       "cumulative_gas_used": "21000",
+       "effective_gas_price": "1000000007",
+       "logs": [
+        {
+         "block_number": "250",
+         "block_hash": "0x0c65095a53c5cd7b57894dccec4addc69bfd27d8ef96ec18a864152cffd13655",
+         "transaction_hash": "0xc77a66b1094ca162a2520872464335ab22808a9b7faf52aff4bb7c9095035655",
+         "transaction_index": "0",
+         "log_index": "0",
+         "address": "0xe5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5",
+         "topics": [
+          "0x4be47770dfb7f5ff312ef897368e89f6d2738c24d752d2b3f2c4db98c999df4d",
+          "0x000000000000000000000000b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2",
+          "0x000000000000000000000000b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2",
+          "0x000000000000000000000000a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1"
+         ],
+         "data": "0x01"
+        }
+       ],
+       "chain_fields": {
+        "gas_used_for_l1": "321"
+       }
+      },
+      "absence": null,
+      "meta": {
+       "chain_id": "42161",
+       "caip2": "eip155:42161",
+       "generation": "gen_1",
+       "checkpoint": {
+        "number": "1000",
+        "hash": "0xda032b3afb1ac9180e9e1d285ada497a4d06e6680a063d74149615de2dd7f92e"
+       },
+       "finality": {
+        "method": "finalized_tag",
+        "rollup_notion": "l1_finalized",
+        "policy_version": "1"
+       },
+       "observed_at": "2027-01-02T12:00:00.000Z",
+       "request_id": "req_5",
+       "usage": {
+        "charged": true,
+        "units": "1"
+       }
+      }
+     }
+    }
+   },
+   {
+    "name": "logs with a topic filter",
+    "schema": "LogsAnswer",
+    "request": {
+     "method": "GET",
+     "path": "/v1/chains/42161/logs?from_block=600&to_block=1000&address=0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3&topic0=0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef"
+    },
+    "response": {
+     "status": 200,
+     "headers": {
+      "cache-control": "no-store",
+      "x-request-id": "req_6"
+     },
+     "body": {
+      "api_version": "chain-history/1-proposed",
+      "data": [
+       {
+        "block_number": "600",
+        "block_hash": "0x1d8429bb7b8000df54b69f493412627f94c0002662b86bdfd0c4268b643a1fca",
+        "transaction_hash": "0xa77aab24b99e75af307925bde3bf0aa1d6600e28e7b85cc1018d87bba32b3ad2",
+        "transaction_index": "0",
+        "log_index": "0",
+        "address": "0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3",
+        "topics": [
+         "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+         "0x000000000000000000000000b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2",
+         "0x000000000000000000000000a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1"
+        ],
+        "data": "0x0000000000000000000000000000000000000000000000000000000000000258"
+       }
+      ],
+      "page": {
+       "limit": "50",
+       "searched": {
+        "from": "600",
+        "to": "1000"
+       },
+       "next_cursor": null,
+       "cursor_expires_at": null
+      },
+      "meta": {
+       "chain_id": "42161",
+       "caip2": "eip155:42161",
+       "generation": "gen_1",
+       "checkpoint": {
+        "number": "1000",
+        "hash": "0xda032b3afb1ac9180e9e1d285ada497a4d06e6680a063d74149615de2dd7f92e"
+       },
+       "finality": {
+        "method": "finalized_tag",
+        "rollup_notion": "l1_finalized",
+        "policy_version": "1"
+       },
+       "observed_at": "2027-01-02T12:00:00.000Z",
+       "request_id": "req_6",
+       "usage": {
+        "charged": true,
+        "units": "1"
+       }
+      }
+     }
+    }
+   },
+   {
+    "name": "valid empty page",
+    "schema": "TransfersAnswer",
+    "request": {
+     "method": "GET",
+     "path": "/v1/chains/42161/addresses/0x9999999999999999999999999999999999999999/transfers?kind=erc20"
+    },
+    "response": {
+     "status": 200,
+     "headers": {
+      "cache-control": "no-store",
+      "x-request-id": "req_7"
+     },
+     "body": {
+      "api_version": "chain-history/1-proposed",
+      "data": [],
+      "page": {
+       "limit": "50",
+       "searched": {
+        "from": "0",
+        "to": "1000"
+       },
+       "next_cursor": null,
+       "cursor_expires_at": null
+      },
+      "meta": {
+       "chain_id": "42161",
+       "caip2": "eip155:42161",
+       "generation": "gen_1",
+       "checkpoint": {
+        "number": "1000",
+        "hash": "0xda032b3afb1ac9180e9e1d285ada497a4d06e6680a063d74149615de2dd7f92e"
+       },
+       "finality": {
+        "method": "finalized_tag",
+        "rollup_notion": "l1_finalized",
+        "policy_version": "1"
+       },
+       "observed_at": "2027-01-02T12:00:00.000Z",
+       "request_id": "req_7",
+       "usage": {
+        "charged": true,
+        "units": "1"
+       }
+      }
+     }
+    }
+   },
+   {
+    "name": "transfers with the largest possible amount, first page",
+    "schema": "TransfersAnswer",
+    "request": {
+     "method": "GET",
+     "path": "/v1/chains/42161/addresses/0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1/transfers?kind=erc20&limit=2"
+    },
+    "response": {
+     "status": 200,
+     "headers": {
+      "cache-control": "no-store",
+      "x-request-id": "req_8"
+     },
+     "body": {
+      "api_version": "chain-history/1-proposed",
+      "data": [
+       {
+        "id": "42161-101-0-0-0",
+        "kind": "erc20",
+        "direction": "out",
+        "block_number": "101",
+        "block_hash": "0xb3822cfdf5adea0b083eebe183a397f5f023f00d0ff0a7b5b2f6fa426a1db3d9",
+        "timestamp": "1600001212",
+        "transaction_hash": "0x53168362610286997fb2896b55297cb4e4047c4d2cbdc70da6aa5839bbf8f0ad",
+        "transaction_index": "0",
+        "log_index": "0",
+        "sub_index": "0",
+        "token": "0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3",
+        "token_id": null,
+        "from": "0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+        "to": "0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2",
+        "amount": "115792089237316195423570985008687907853269984665640564039457584007913129639935"
+       },
+       {
+        "id": "42161-101-0-1-0",
+        "kind": "erc20",
+        "direction": "self",
+        "block_number": "101",
+        "block_hash": "0xb3822cfdf5adea0b083eebe183a397f5f023f00d0ff0a7b5b2f6fa426a1db3d9",
+        "timestamp": "1600001212",
+        "transaction_hash": "0x53168362610286997fb2896b55297cb4e4047c4d2cbdc70da6aa5839bbf8f0ad",
+        "transaction_index": "0",
+        "log_index": "1",
+        "sub_index": "0",
+        "token": "0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3",
+        "token_id": null,
+        "from": "0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+        "to": "0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+        "amount": "7"
+       }
+      ],
+      "page": {
+       "limit": "2",
+       "searched": null,
+       "next_cursor": "eyJxIjoiW1wiYWRkcmVzc2VzXCIsXCIweGExYTFhMWExYTFhMWExYTFhMWExYTFhMWExYTFhMWExYTFhMWExYTFcIixbXCJraW5kXCIsXCJlcmMyMFwiXV0iLCJjIjoiNDIxNjEiLCJzIjoic2NvcGVfYSIsImciOjEsInQiOjEwMDAsIm8iOjIsImUiOjE3OTg4OTIxMDAwMDB9.3769605cd1cd15dacdd7946174f7bb05",
+       "cursor_expires_at": "2027-01-02T12:15:00.000Z"
+      },
+      "meta": {
+       "chain_id": "42161",
+       "caip2": "eip155:42161",
+       "generation": "gen_1",
+       "checkpoint": {
+        "number": "1000",
+        "hash": "0xda032b3afb1ac9180e9e1d285ada497a4d06e6680a063d74149615de2dd7f92e"
+       },
+       "finality": {
+        "method": "finalized_tag",
+        "rollup_notion": "l1_finalized",
+        "policy_version": "1"
+       },
+       "observed_at": "2027-01-02T12:00:00.000Z",
+       "request_id": "req_8",
+       "usage": {
+        "charged": true,
+        "units": "1"
+       }
+      }
+     }
+    }
+   },
+   {
+    "name": "transfers, next page at the same checkpoint",
+    "schema": "TransfersAnswer",
+    "request": {
+     "method": "GET",
+     "path": "/v1/chains/42161/addresses/0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1/transfers?kind=erc20&limit=2&cursor=eyJxIjoiW1wiYWRkcmVzc2VzXCIsXCIweGExYTFhMWExYTFhMWExYTFhMWExYTFhMWExYTFhMWExYTFhMWExYTFcIixbXCJraW5kXCIsXCJlcmMyMFwiXV0iLCJjIjoiNDIxNjEiLCJzIjoic2NvcGVfYSIsImciOjEsInQiOjEwMDAsIm8iOjIsImUiOjE3OTg4OTIxMDAwMDB9.3769605cd1cd15dacdd7946174f7bb05"
+    },
+    "response": {
+     "status": 200,
+     "headers": {
+      "cache-control": "no-store",
+      "x-request-id": "req_9"
+     },
+     "body": {
+      "api_version": "chain-history/1-proposed",
+      "data": [
+       {
+        "id": "42161-499-0-0-0",
+        "kind": "erc20",
+        "direction": "out",
+        "block_number": "499",
+        "block_hash": "0x15b93832b37dc74a8255fe76c361ed8b662e193a512a52be03e4319e43b93e5c",
+        "timestamp": "1600005988",
+        "transaction_hash": "0x8a6c3d424448196de23eda789db5be5a2951e1695acc4268137cbcaeeaa370d1",
+        "transaction_index": "0",
+        "log_index": "0",
+        "sub_index": "0",
+        "token": "0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3",
+        "token_id": null,
+        "from": "0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+        "to": "0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2",
+        "amount": "499"
+       },
+       {
+        "id": "42161-600-0-0-0",
+        "kind": "erc20",
+        "direction": "in",
+        "block_number": "600",
+        "block_hash": "0x1d8429bb7b8000df54b69f493412627f94c0002662b86bdfd0c4268b643a1fca",
+        "timestamp": "1600007200",
+        "transaction_hash": "0xa77aab24b99e75af307925bde3bf0aa1d6600e28e7b85cc1018d87bba32b3ad2",
+        "transaction_index": "0",
+        "log_index": "0",
+        "sub_index": "0",
+        "token": "0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3",
+        "token_id": null,
+        "from": "0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2",
+        "to": "0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+        "amount": "600"
+       }
+      ],
+      "page": {
+       "limit": "2",
+       "searched": {
+        "from": "0",
+        "to": "1000"
+       },
+       "next_cursor": null,
+       "cursor_expires_at": null
+      },
+      "meta": {
+       "chain_id": "42161",
+       "caip2": "eip155:42161",
+       "generation": "gen_1",
+       "checkpoint": {
+        "number": "1000",
+        "hash": "0xda032b3afb1ac9180e9e1d285ada497a4d06e6680a063d74149615de2dd7f92e"
+       },
+       "finality": {
+        "method": "finalized_tag",
+        "rollup_notion": "l1_finalized",
+        "policy_version": "1"
+       },
+       "observed_at": "2027-01-02T12:00:00.000Z",
+       "request_id": "req_9",
+       "usage": {
+        "charged": true,
+        "units": "1"
+       }
+      }
+     }
+    }
+   },
+   {
+    "name": "batch with a refused member",
+    "schema": "RpcBatch",
+    "request": {
+     "method": "POST",
+     "path": "/rpc/v1/42161",
+     "body": [
+      {
+       "jsonrpc": "2.0",
+       "id": "chain",
+       "method": "eth_chainId",
+       "params": []
+      },
+      {
+       "jsonrpc": "2.0",
+       "id": 7,
+       "method": "eth_getTransactionReceipt",
+       "params": [
+        "0x53168362610286997fb2896b55297cb4e4047c4d2cbdc70da6aa5839bbf8f0ad"
+       ]
+      },
+      {
+       "jsonrpc": "2.0",
+       "id": "no",
+       "method": "eth_sendRawTransaction",
+       "params": [
+        "0x"
+       ]
+      }
+     ]
+    },
+    "response": {
+     "status": 200,
+     "headers": {
+      "cache-control": "no-store",
+      "x-request-id": "req_10",
+      "x-history-generation": "gen_1",
+      "x-history-checkpoint": "1000:0xda032b3afb1ac9180e9e1d285ada497a4d06e6680a063d74149615de2dd7f92e",
+      "x-history-units": "0,1,0"
+     },
+     "body": [
+      {
+       "jsonrpc": "2.0",
+       "id": "chain",
+       "result": "0xa4b1"
+      },
+      {
+       "jsonrpc": "2.0",
+       "id": 7,
+       "result": {
+        "transactionHash": "0x53168362610286997fb2896b55297cb4e4047c4d2cbdc70da6aa5839bbf8f0ad",
+        "blockNumber": "0x65",
+        "blockHash": "0xb3822cfdf5adea0b083eebe183a397f5f023f00d0ff0a7b5b2f6fa426a1db3d9",
+        "transactionIndex": "0x0",
+        "type": "0x2",
+        "status": "0x1",
+        "from": "0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+        "to": "0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3",
+        "contractAddress": null,
+        "gasUsed": "0x5208",
+        "cumulativeGasUsed": "0x5208",
+        "effectiveGasPrice": "0x3b9aca07",
+        "logs": [
+         {
+          "blockNumber": "0x65",
+          "blockHash": "0xb3822cfdf5adea0b083eebe183a397f5f023f00d0ff0a7b5b2f6fa426a1db3d9",
+          "transactionHash": "0x53168362610286997fb2896b55297cb4e4047c4d2cbdc70da6aa5839bbf8f0ad",
+          "transactionIndex": "0x0",
+          "logIndex": "0x0",
+          "address": "0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3",
+          "topics": [
+           "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+           "0x000000000000000000000000a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+           "0x000000000000000000000000b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2"
+          ],
+          "data": "0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+          "removed": false
+         },
+         {
+          "blockNumber": "0x65",
+          "blockHash": "0xb3822cfdf5adea0b083eebe183a397f5f023f00d0ff0a7b5b2f6fa426a1db3d9",
+          "transactionHash": "0x53168362610286997fb2896b55297cb4e4047c4d2cbdc70da6aa5839bbf8f0ad",
+          "transactionIndex": "0x0",
+          "logIndex": "0x1",
+          "address": "0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3",
+          "topics": [
+           "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+           "0x000000000000000000000000a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+           "0x000000000000000000000000a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1"
+          ],
+          "data": "0x0000000000000000000000000000000000000000000000000000000000000007",
+          "removed": false
+         }
+        ],
+        "gasUsedForL1": "0x141"
+       }
+      },
+      {
+       "jsonrpc": "2.0",
+       "id": "no",
+       "error": {
+        "code": -32601,
+        "message": "The path or the JSON-RPC method is not in this contract.",
+        "data": {
+         "code": "method_not_supported",
+         "message": "The path or the JSON-RPC method is not in this contract.",
+         "retryable": false,
+         "retry_after_s": null,
+         "missing": [],
+         "checkpoint": null
+        }
+       }
+      }
+     ]
+    }
+   }
+  ]
+ }
+}

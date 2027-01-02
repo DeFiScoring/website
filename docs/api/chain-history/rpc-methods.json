@@ -1,0 +1,320 @@
+{
+ "notice": "PROPOSED (#1873). No service exists: no host, key, node, price or date. Every value is invented.",
+ "api_version": "chain-history/1-proposed",
+ "schemas": "openapi.json",
+ "limits": {
+  "log_range_blocks": 2000,
+  "log_results": 1000,
+  "log_addresses": 10,
+  "topic_alternatives": 10,
+  "page_default": 50,
+  "page_max": 200,
+  "cursor_ttl_s": 900,
+  "batch_members": 20,
+  "body_bytes": 65536
+ },
+ "methods": [
+  {
+   "name": "eth_chainId",
+   "coverage": null,
+   "summary": "Chain number. Asks no source and is free.",
+   "params": [],
+   "result": {
+    "$ref": "#/components/schemas/Quantity"
+   }
+  },
+  {
+   "name": "eth_getBlockByNumber",
+   "coverage": "bodies",
+   "summary": "Block at a height.",
+   "params": [
+    {
+     "name": "block",
+     "required": true,
+     "schema": {
+      "$ref": "#/components/schemas/RpcBlockParam"
+     }
+    },
+    {
+     "name": "full",
+     "required": true,
+     "schema": {
+      "type": "boolean"
+     },
+     "description": "true gives transaction objects."
+    }
+   ],
+   "result": {
+    "oneOf": [
+     {
+      "$ref": "#/components/schemas/RpcBlock"
+     },
+     {
+      "type": "null"
+     }
+    ]
+   }
+  },
+  {
+   "name": "eth_getBlockByHash",
+   "coverage": "bodies",
+   "summary": "Block with a hash.",
+   "params": [
+    {
+     "name": "hash",
+     "required": true,
+     "schema": {
+      "$ref": "#/components/schemas/HashInput"
+     }
+    },
+    {
+     "name": "full",
+     "required": true,
+     "schema": {
+      "type": "boolean"
+     }
+    }
+   ],
+   "result": {
+    "oneOf": [
+     {
+      "$ref": "#/components/schemas/RpcBlock"
+     },
+     {
+      "type": "null"
+     }
+    ]
+   }
+  },
+  {
+   "name": "eth_getTransactionByHash",
+   "coverage": "transactions",
+   "summary": "Transaction with a hash.",
+   "params": [
+    {
+     "name": "hash",
+     "required": true,
+     "schema": {
+      "$ref": "#/components/schemas/HashInput"
+     }
+    }
+   ],
+   "result": {
+    "oneOf": [
+     {
+      "$ref": "#/components/schemas/RpcTransaction"
+     },
+     {
+      "type": "null"
+     }
+    ]
+   }
+  },
+  {
+   "name": "eth_getTransactionReceipt",
+   "coverage": "receipts",
+   "summary": "Receipt of a transaction.",
+   "params": [
+    {
+     "name": "hash",
+     "required": true,
+     "schema": {
+      "$ref": "#/components/schemas/HashInput"
+     }
+    }
+   ],
+   "result": {
+    "oneOf": [
+     {
+      "$ref": "#/components/schemas/RpcReceipt"
+     },
+     {
+      "type": "null"
+     }
+    ]
+   }
+  },
+  {
+   "name": "eth_getLogs",
+   "coverage": "logs",
+   "summary": "Events in a bounded range or one block.",
+   "params": [
+    {
+     "name": "filter",
+     "required": true,
+     "schema": {
+      "$ref": "#/components/schemas/RpcLogFilter"
+     }
+    }
+   ],
+   "result": {
+    "type": "array",
+    "items": {
+     "$ref": "#/components/schemas/RpcLog"
+    }
+   }
+  },
+  {
+   "name": "eth_getBalance",
+   "coverage": "state",
+   "summary": "Balance at a height, in the smallest unit.",
+   "params": [
+    {
+     "name": "address",
+     "required": true,
+     "schema": {
+      "$ref": "#/components/schemas/AddressInput"
+     }
+    },
+    {
+     "name": "block",
+     "required": true,
+     "schema": {
+      "$ref": "#/components/schemas/RpcBlockParam"
+     }
+    }
+   ],
+   "result": {
+    "$ref": "#/components/schemas/Quantity"
+   }
+  },
+  {
+   "name": "eth_getTransactionCount",
+   "coverage": "state",
+   "summary": "Nonce at a height.",
+   "params": [
+    {
+     "name": "address",
+     "required": true,
+     "schema": {
+      "$ref": "#/components/schemas/AddressInput"
+     }
+    },
+    {
+     "name": "block",
+     "required": true,
+     "schema": {
+      "$ref": "#/components/schemas/RpcBlockParam"
+     }
+    }
+   ],
+   "result": {
+    "$ref": "#/components/schemas/Quantity"
+   }
+  },
+  {
+   "name": "eth_getCode",
+   "coverage": "state",
+   "summary": "Contract code at a height. 0x means no code.",
+   "params": [
+    {
+     "name": "address",
+     "required": true,
+     "schema": {
+      "$ref": "#/components/schemas/AddressInput"
+     }
+    },
+    {
+     "name": "block",
+     "required": true,
+     "schema": {
+      "$ref": "#/components/schemas/RpcBlockParam"
+     }
+    }
+   ],
+   "result": {
+    "$ref": "#/components/schemas/Data"
+   }
+  },
+  {
+   "name": "eth_getStorageAt",
+   "coverage": "state",
+   "summary": "One storage word at a height.",
+   "params": [
+    {
+     "name": "address",
+     "required": true,
+     "schema": {
+      "$ref": "#/components/schemas/AddressInput"
+     }
+    },
+    {
+     "name": "slot",
+     "required": true,
+     "schema": {
+      "$ref": "#/components/schemas/Quantity"
+     }
+    },
+    {
+     "name": "block",
+     "required": true,
+     "schema": {
+      "$ref": "#/components/schemas/RpcBlockParam"
+     }
+    }
+   ],
+   "result": {
+    "$ref": "#/components/schemas/Hash"
+   }
+  }
+ ],
+ "excluded": [
+  {
+   "methods": [
+    "eth_sendRawTransaction",
+    "eth_sendTransaction"
+   ],
+   "reason": "Sends a transaction. This service only reads."
+  },
+  {
+   "methods": [
+    "eth_sign",
+    "eth_signTransaction",
+    "eth_signTypedData_v4",
+    "personal_sign",
+    "eth_accounts"
+   ],
+   "reason": "Needs a key. This service holds none."
+  },
+  {
+   "methods": [
+    "debug_traceTransaction",
+    "trace_block",
+    "trace_transaction",
+    "trace_filter"
+   ],
+   "reason": "Traces need their own coverage and cost study."
+  },
+  {
+   "methods": [
+    "eth_blockNumber",
+    "eth_gasPrice",
+    "eth_maxPriorityFeePerGas",
+    "eth_feeHistory",
+    "eth_estimateGas"
+   ],
+   "reason": "About the newest block, which is not final. Read finalized instead."
+  },
+  {
+   "methods": [
+    "eth_newFilter",
+    "eth_newPendingTransactionFilter",
+    "eth_subscribe",
+    "txpool_content"
+   ],
+   "reason": "Pending state, or a filter without an end."
+  },
+  {
+   "methods": [
+    "eth_call"
+   ],
+   "reason": "Runs code of the caller's choice, so its cost has no bound yet. Left for a later version."
+  },
+  {
+   "methods": [
+    "eth_getProof"
+   ],
+   "reason": "Left out by an earlier decision (#787, D08)."
+  }
+ ]
+}
