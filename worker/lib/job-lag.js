@@ -28,7 +28,7 @@
 // alarm (not_firing and stalled wait for missed_intervals) and changes no state.
 // ----------------------------------------------------------------------------
 
-import { runStatus } from "./jobs.js";
+import { COMPLETED_SKIPS, runStatus } from "./jobs.js";
 import { monitoringState } from "./reliability/coverage-reconcile.js";
 
 const MIN = 60_000, HOUR = 60 * MIN, DAY = 24 * HOUR;
@@ -84,12 +84,13 @@ function alertFields(job, state) {
 }
 
 // Each recorded run is one evaluation; one that failed or never finished is not
-// a good one. A run still inside its lease says nothing yet. `completedAt` is
+// a good one, and neither is one that was skipped because it could not work
+// (COMPLETED_SKIPS). A run still inside its lease says nothing yet. `completedAt` is
 // the last completed run, which may be older than the recent runs read.
 function monitoringOf(runs, completedAt, interval, now) {
   const at = (ms) => new Date(Number(ms)).toISOString();
   const evaluations = runs.filter((r) => r.status !== "running")
-    .map((r) => ({ at: at(r.started_at + (r.duration_ms ?? 0)), ok: r.status !== "failed" && r.status !== "unfinished", rows: 1 }));
+    .map((r) => ({ at: at(r.started_at + (r.duration_ms ?? 0)), ok: r.completed, rows: 1 }));
   if (completedAt != null) evaluations.push({ at: at(completedAt), ok: true, rows: 1 });
   const { state, last_good_at, age_ms, reasons } = monitoringState(evaluations, { interval_ms: interval, now: at(now) });
   return { state, last_good_at, age_ms, reasons };
@@ -115,7 +116,7 @@ export async function jobLag(env, job, { now = Date.now(), thresholds = {}, inte
       ).bind(now, now, job).first().then(async (wi) => (queueOf ? (await queueOf(env, now)) ?? wi : wi)),
       db.prepare(
         `SELECT id, started_at, finished_at, lease_expires_at, outcome, items_attempted, items_failed,
-                subrequests_used, error_class
+                subrequests_used, error_class, detail
            FROM job_runs WHERE job = ? ORDER BY started_at DESC, id DESC LIMIT ?`,
       ).bind(job, t.recent_runs).all(),
       db.prepare(`SELECT MAX(finished_at) AS at FROM job_runs WHERE job = ? AND outcome = 'ok'`).bind(job).first(),
@@ -140,10 +141,13 @@ export async function jobLag(env, job, { now = Date.now(), thresholds = {}, inte
     error_class: r.error_class,
   }));
   lastInvocation = runs[0]?.started_at ?? null;
+  const evaluated = (recent.results || []).map((r, i) => ({
+    ...runs[i], completed: ["ok", "partial", "aborted"].includes(runs[i].status) || (runs[i].status === "skipped" && COMPLETED_SKIPS.includes(r.detail)),
+  }));
   const { at: lastFinished, completed_at: lastCompleted } = await db.prepare(
-    `SELECT MAX(finished_at) AS at, MAX(CASE WHEN outcome <> 'failed' THEN finished_at END) AS completed_at
+    `SELECT MAX(finished_at) AS at, MAX(CASE WHEN outcome IN ('ok','partial','aborted') OR (outcome = 'skipped' AND detail IN (SELECT value FROM json_each(?))) THEN finished_at END) AS completed_at
        FROM job_runs WHERE job = ? AND finished_at IS NOT NULL`,
-  ).bind(job).first();
+  ).bind(JSON.stringify(COMPLETED_SKIPS), job).first();
 
   const depth = n(queue?.depth);
   const oldestDueAge = queue?.oldest_due_at != null ? Math.max(0, now - queue.oldest_due_at) : null;
@@ -190,7 +194,7 @@ export async function jobLag(env, job, { now = Date.now(), thresholds = {}, inte
     ...(disabled ? { disabled: { reason: disabled.reason || null, since: disabled.since ?? null } } : {}),
     ...(warning ? alertFields(job, state) : { owner_issue: JOB_CATALOG[job]?.owner_issue ?? null, recovery_action: null }),
     // Null for a job that is off: no run is expected, so none is missing.
-    monitoring: disabled ? null : monitoringOf(runs, lastCompleted, interval, now),
+    monitoring: disabled ? null : monitoringOf(evaluated, lastCompleted, interval, now),
     schedule_interval_ms: interval,
     depth,
     oldest_due_age_ms: oldestDueAge,

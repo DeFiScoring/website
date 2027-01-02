@@ -69,7 +69,7 @@ A slot whose observation time is unreadable or in the future is not covered (`sl
 
 How `monitoring` reads a job:
 
-- An evaluation is a recorded run that completed (`ok`, `partial`, `aborted` or `skipped`). A failed run, or one that never finished, is no evidence. A run still inside its lease changes nothing.
+- An evaluation is a recorded run that completed (`ok`, `partial` or `aborted`), or one that was skipped because there was nothing to do or the job is switched off (`COMPLETED_SKIPS` in `worker/lib/jobs.js`). A failed run, one that never finished, or one skipped for any other reason (a missing store, table, source or declaration) is no evidence. A run still inside its lease changes nothing.
 - It is `uncertain` from exactly two intervals after the last completed run. The alarms `not_firing` and `stalled` keep their own threshold, three intervals (`missed_intervals`). So the uncertainty shows first, and it changes no alarm.
 - The staff page does not show `healthy` or `idle` as good while it is uncertain: it reads NOT CONFIRMED, with the time of the last completed run. Health adds a warning.
 - The public status (#820) is unchanged. It still gives the time of the last evidence and its maximum age, three intervals.

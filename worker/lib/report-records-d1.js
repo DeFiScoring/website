@@ -121,6 +121,6 @@ export class D1ReportRecords {
 
 /** Daily clean-up of reports past their date. Off, and without a query, until the switch is on. */
 export async function purgeReportRecords(env, now = Date.now()) {
-  if (env?.REPORT_RECORDS_ENABLED !== "true" || !env.HEALTH_DB) return { skipped: true };
+  if (env?.REPORT_RECORDS_ENABLED !== "true" || !env.HEALTH_DB) return { skipped: true, reason: "feature_disabled" };
   return new D1ReportRecords(env.HEALTH_DB).purgeExpired(new Date(now).toISOString());
 }

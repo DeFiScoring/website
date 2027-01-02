@@ -13,7 +13,9 @@ import { keccak_256 } from "@noble/hashes/sha3.js";
 import { eip191Digest } from "../worker/lib/auth.js";
 import worker from "../worker/index.js";
 import { jobLag, allJobLag, JOB_CATALOG, runLogLine, publicDataAsOf, DEFAULT_THRESHOLDS, parseDisabledJobs, slotLedger, slotReport } from "../worker/lib/job-lag.js";
-import { beginRun, finishRun, upsertWorkItem, claimDue, completeItem } from "../worker/lib/jobs.js";
+import { beginRun, finishRun, upsertWorkItem, claimDue, completeItem, withJobRun } from "../worker/lib/jobs.js";
+import { runReviewQueueProducers } from "../worker/lib/review-queue-producers.js";
+import { refreshSanctionsList } from "../worker/lib/sanctions.js";
 
 import { slotCoverage } from "../worker/lib/reliability/slot-coverage.js";
 import { publicStatusChecks } from "./lib/public-status-checks.mjs";
@@ -401,7 +403,34 @@ const addr = (i) => "0x" + i.toString(16).padStart(40, "0");
   const b = await jobLag(burst, "rescore", { now: NOW });
   check("more failures than the recent runs read do not hide the last completed run; the state still says failing",
     b.state === "failing" && b.monitoring.state === "measured" && b.monitoring.age_ms === 10 * MIN, b);
-  for (const outcome of ["partial", "aborted", "skipped"]) {
+  const skip = async (env, job, at, detail) => { await put(env, job, at, "skipped"); await env.HEALTH_DB.prepare("UPDATE job_runs SET detail = ? WHERE job = ? AND finished_at = ?").bind(detail, job, at).run(); };
+  for (const [detail, want] of [["all_fresh", "measured"], ["no_watched_wallets", "measured"], ["disabled", "measured"], ["feature_disabled", "measured"], ["non_production", "measured"],
+    ["kv_unavailable", "uncertain"], ["review_queue_tables_missing", "uncertain"], ["no_sources", "uncertain"], ["true", "uncertain"], [null, "uncertain"]]) {
+    const e = fresh();
+    for (let i = 7; i >= 0; i--) await skip(e, "rescore", NOW - MIN - i * I, detail);
+    const m = (await jobLag(e, "rescore", { now: NOW })).monitoring;
+    check(`runs skipped with reason ${detail}: ${want}`, m.state === want && (want === "measured" || (m.last_good_at === null && m.reasons.join() === "evaluation_failed")), m);
+  }
+  const old = fresh();
+  await put(old, "rescore", NOW - 20 * I); await skip(old, "rescore", NOW - 19 * I, "all_fresh");
+  for (let i = 18; i >= 0; i--) await skip(old, "rescore", NOW - i * I, "kv_unavailable");
+  const o = (await jobLag(old, "rescore", { now: NOW })).monitoring;
+  check("the last completed run is found behind many skips that did no work", o.state === "uncertain" && o.last_good_at === new Date(NOW - 19 * I).toISOString(), o);
+  // Two real jobs, run as the cron does, in a deployment that lacks what they need.
+  for (const [job, run] of [["sanctions-refresh", (e) => refreshSanctionsList({ ...e, DEFI_CACHE: undefined, OFAC_LIST_URL: "https://feed.example/list" }, NOW)], ["review-queue", (e) => runReviewQueueProducers(e, { now: NOW })]]) {
+    const e = fresh(); await e.HEALTH_DB.prepare("DROP TABLE IF EXISTS review_queue_items").run(); await withJobRun(e, job, () => run(e), { now: NOW - MIN, clock: () => NOW - MIN });
+    const l = await jobLag(e, job, { now: NOW });
+    const why = (await e.HEALTH_DB.prepare("SELECT detail FROM job_runs WHERE job = ?").bind(job).first()).detail;
+    check(`${job}: the recorded run names why it did no work`, ["kv_unavailable", "review_queue_tables_missing"].includes(why), why);
+    check(`${job} that cannot work is not confirmed`, l.recent_runs[0].status === "skipped" && l.monitoring.state === "uncertain", l);
+  }
+  const alone = fresh(); await put(alone, "rescore", NOW - MIN, null, NOW + HOUR);
+  const only = (await jobLag(alone, "rescore", { now: NOW })).monitoring;
+  check("a run still inside its lease, on its own, is no completed run", only.state === "uncertain" && only.last_good_at === null, only);
+  const bare = fresh(); await bare.HEALTH_DB.prepare("DROP TABLE job_runs").run();
+  const gone = await jobLag(bare, "rescore", { now: NOW });
+  check("without the job tables the monitoring is uncertain, not missing", gone.available === false && gone.monitoring?.state === "uncertain", gone);
+  for (const outcome of ["partial", "aborted"]) {
     const e = fresh();
     await put(e, "rescore", NOW - MIN, outcome);
     check(`a run that ended as ${outcome} completed`, (await jobLag(e, "rescore", { now: NOW })).monitoring.state === "measured");

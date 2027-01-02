@@ -91,6 +91,11 @@ export function runStatus(row, now = Date.now()) {
   return now < row.lease_expires_at ? "running" : "unfinished";
 }
 
+// Skips that mean "looked, and there was nothing to do" or "switched off on
+// purpose". Every other reason, or none, means the job could not do its work:
+// the run ended, but it is no evidence that the job is well (#753).
+export const COMPLETED_SKIPS = Object.freeze(["all_fresh", "no_watched_wallets", "disabled", "feature_disabled", "non_production"]);
+
 // Maps the { ok, skipped, error } shape the existing jobs return onto a run
 // outcome, unless the job states one itself.
 // `skipped` wins over ok:false: jobs report "nothing to do / not configured"
@@ -122,7 +127,8 @@ export async function withJobRun(env, job, fn, opts = {}) {
     outcome: outcomeOf(r),
     attempted: r.attempted, succeeded: r.succeeded, failed: r.failed, subrequests: r.subrequests,
     errorClass: r.errorClass ?? (r.ok === false ? short(r.error, 80) : null),
-    detail: r.detail ?? r.skipped ?? null,
+    // Some jobs say `skipped: true` and give the reason beside it.
+    detail: r.detail ?? (r.skipped === true ? r.reason ?? null : r.skipped) ?? null,
     now: opts.clock?.(),
   });
   return result;

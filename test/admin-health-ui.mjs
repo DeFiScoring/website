@@ -183,6 +183,13 @@ try {
     await page.$eval("#job-queues-title", (n) => n.scrollIntoView());
     await page.evaluate(() => window.scrollBy(0, -80)); // clear the sticky bar
     await frame(page, "desktop-1440.png");
+    served = { ...INCOMPLETE, job_queues: [row("sanctions-refresh", "idle", { monitoring: { state: "uncertain", last_good_at: null, age_ms: null, reasons: ["evaluation_failed"] } }), row("review-queue", "idle", { monitoring: MEASURED })] };
+    await page.click('[data-tab="users"]');
+    await page.click('[data-tab="health"]');
+    await page.waitForFunction(() => document.querySelectorAll("#job-queues-table tbody tr").length === 2, null, { timeout: 5000 });
+    const idle = await cells(page);
+    check("an idle job that is not confirmed does not read IDLE; a confirmed one does (#753)",
+      idle["sanctions-refresh"].pill === "NOT CONFIRMED" && idle["sanctions-refresh"].why === "No completed run recorded" && idle["review-queue"].pill === "IDLE", idle);
     served = { ...INCOMPLETE, warnings: [], job_queues: [row("rescore", "healthy", { monitoring: MEASURED, slots: { counts: { satisfied: 95, missing: 1 } } })] };
     await page.click('[data-tab="users"]');
     await page.click('[data-tab="health"]');
