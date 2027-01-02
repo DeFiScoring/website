@@ -88,31 +88,31 @@ function holdingsOf(rows) {
  *   fetch     sends every request; a caller with an allowance counts them here
  *   acquire   () => the release function of one request, or throws an EgressError: the limits of the registry row
  */
-export function createManagedAdapter(env, { provider, chain, endpointId = `${provider}:${chain?.id}`, head = null, fetch: fetchIn = scoringFetch, acquire = null, timeoutMs = 10_000, clock = () => Date.now(), verified = identities } = {}) {
+export function createManagedAdapter(env, { provider, chain, endpointId = `${provider}:${chain?.id}`, head = null, fetch: send = scoringFetch, acquire = null, timeoutMs = 10_000, clock = () => Date.now(), verified = identities } = {}) {
   if (!MANAGED_PROVIDERS.includes(provider)) throw new TypeError("no managed adapter for provider " + provider);
   const config = CHAINS.find((c) => c.id === chain?.id);
   if (!config || chain.expected_network_id !== `eip155:${config.chainId}` || !isHash(chain.expected_genesis_hash)) throw new TypeError("expected identity required");
 
   /** Every request passes the endpoint's own limits first. A spent one is the source's, and another source may answer. */
-  async function fetch(...args) {
-    if (!acquire) return fetchIn(...args);
+  async function limited(...args) {
+    if (!acquire) return send(...args);
     let release;
     try { release = await acquire(); }
     catch (e) { throw new ChainError("rate_limited", ["rate_exhausted", "concurrency_exhausted", "daily_ceiling"].includes(e?.code) ? e.code : "limit_unreadable"); }
-    try { return await fetchIn(...args); } finally { release(); }
+    try { return await send(...args); } finally { release(); }
   }
 
   /** One request within the time limit, with the key in place before anything is sent. */
-  async function ask(name, send) {
+  async function ask(name, request) {
     if (!managedKey(env, name)) throw new ChainError("unavailable", "no_credential");
     const limit = new AbortController();
     let timer;
     const late = new Promise((_, no) => { timer = setTimeout(() => { no(new ChainError("timeout", "timeout")); limit.abort(); }, timeoutMs); });
-    try { return await Promise.race([send(limit.signal), late]); }
+    try { return await Promise.race([request(limit.signal), late]); }
     catch (e) { throw managedError(e); }
     finally { clearTimeout(timer); }
   }
-  const explorer = (params) => ask("etherscan", (signal) => etherscanCall(config, env, params, signal, fetch));
+  const explorer = (params) => ask("etherscan", (signal) => etherscanCall(config, env, params, signal, limited));
 
   async function blockAt(number) {
     const b = await explorer({ module: "proxy", action: "eth_getBlockByNumber", tag: "0x" + number.toString(16), boolean: "false" });
@@ -148,7 +148,7 @@ export function createManagedAdapter(env, { provider, chain, endpointId = `${pro
       try { h = await head?.(); } catch { /* no head; its text is not passed on */ }
       if (!h?.ok || h.finality !== "latest") throw new ChainError("unavailable", "no_head");
       const block = { number: h.value.number, hash: h.value.hash };
-      return { value: holdingsOf(await ask("moralis", () => moralisTokens(config, env, who, fetch))), block, finality: "latest" };
+      return { value: holdingsOf(await ask("moralis", () => moralisTokens(config, env, who, limited))), block, finality: "latest" };
     },
   } : {
     async identifyNetwork() {
