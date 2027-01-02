@@ -150,6 +150,8 @@ for (const [name, rec, a, reason] of [
   ["sandbox data in production", one(), art({ environment: "sandbox" }), "stored_for_something_else"],
   ["a cache entry inside its hour", one(), art({ store: "cache" }), null],
   ["a cache entry after its hour", one(), art({ store: "cache", stored_at: NOW - HOUR }), "retention_passed"],
+  ["stored before its own grant began", one(), art({ stored_at: T("2027-02-01") - 1 }), "stored_before_grant"],
+  ["stored under an earlier version that the new one covers", one({ version: 2, covers_versions: [1], effective: "2027-02-28" }), art({ stored_at: T("2027-02-20") }), null],
   ["stored in the future", one(), art({ stored_at: NOW + 1 }), "stored_in_future"],
 ]) check(`stored, ${name}: ${reason ?? "served"}`, stored(rec, a) === reason, stored(rec, a));
 
@@ -162,21 +164,21 @@ const review = (rec, list) => P.generationReview(rec, list, ask(), NOW);
   check("a later grant does not bring them back", again.map((r) => r.publishable).join() === "true,false,false", again);
 }
 for (const [name, rec, a, want] of [
-  ["current", one(), art(), "keep"], ["withdrawn, delete agreed", one({ state: "withdrawn" }), art(), "delete"], ["withdrawn, internal use agreed", one({ state: "withdrawn", after_end: "keep_internal" }), art(), "keep_internal"],
+  ["current", one(), art(), "keep"], ["stored before its grant began", one(), art({ stored_at: T("2027-02-01") - 1 }), "hold"], ["withdrawn, delete agreed", one({ state: "withdrawn" }), art(), "delete"], ["withdrawn, internal use agreed", one({ state: "withdrawn", after_end: "keep_internal" }), art(), "keep_internal"],
   ["withdrawn, nobody decided", one({ state: "withdrawn", after_end: "unset" }), art(), "hold"], ["cache after its hour", one(), art({ store: "cache", stored_at: NOW - HOUR }), "delete"],
   ["the record is invalid", one({ expires: null }), art(), "hold"], ["no grants recorded", one(), art({ grants: [] }), "hold"], ["version replaced", one({ version: 2 }), art(), "hold"],
 ]) check(`disposal, ${name}: ${want}`, P.disposal(rec, a, NOW) === want, P.disposal(rec, a, NOW));
 check("data kept for internal use is never served", stored(one({ state: "withdrawn", after_end: "keep_internal" }), art()) === "grant_withdrawn");
 
 // ---- rights before cache, source and bill ----
-function bench(rec, { entries = {}, onRead = null, onCharge = null, read = null } = {}) {
+function bench(rec, { entries = {}, onRead = null, onCache = null, onCharge = null, read = null } = {}) {
   const log = [], world = { rec }, store = new Map(Object.entries(entries));
   const answer = createRightsGate({
     policy: () => world.rec, now: () => NOW,
-    cache: { async get(k) { log.push("cache"); return store.get(k); }, async put(k, v) { log.push("put"); store.set(k, v); } },
+    cache: { async get(k) { log.push("cache"); onCache?.(world); return store.get(k); }, async put(k, v) { log.push("put"); store.set(k, v); } },
     charge: async () => { log.push("charge"); onCharge?.(world); },
   });
-  const source = (id, over = {}) => ({ id, parts: [part(id)], read: async () => { log.push("read " + id); if (read) return read(id); onRead?.(world); return "data of " + id; }, ...over });
+  const source = (id, over = {}) => ({ id, ...(over.artifact ? {} : { live: true }), parts: [part(id)], read: async () => { log.push("read " + id); if (read) return read(id); onRead?.(world); return "data of " + id; }, ...over });
   return { log, world, store, source, run: (candidates, q = {}) => { const { parts, ...request } = ask(q); return answer({ key: "k", request, candidates }); } };
 }
 const gone = { state: "withdrawn" }, entry = (over = {}) => ({ k: { value: "cached", artifact: art({ store: "cache", ...over }) } });
@@ -186,7 +188,7 @@ const gone = { state: "withdrawn" }, entry = (over = {}) => ({ k: { value: "cach
     check(`${name}: no cache read, no source call, no charge`, !r.ok && r.charged === false && b.log.length === 0, [r, b.log]);
   }
   const unreadable = createRightsGate({ policy: () => { throw new Error("gone"); }, charge: async () => { throw new Error("must not run"); }, now: () => NOW });
-  check("a policy that cannot be read refuses", (await unreadable({ key: "k", request: ask(), candidates: [{ id: "one", parts: [part("one")], read: async () => 1 }] })).reason === "policy_invalid");
+  check("a policy that cannot be read refuses", (await unreadable({ key: "k", request: ask(), candidates: [{ id: "one", live: true, parts: [part("one")], read: async () => 1 }] })).reason === "policy_invalid");
 }
 {
   const b = bench(one()), r = await b.run([b.source("one")]);
@@ -221,6 +223,23 @@ const gone = { state: "withdrawn" }, entry = (over = {}) => ({ k: { value: "cach
   const [ok, log] = await from(one()), [bad, log2] = await from(one({ version: 2 }));
   check("stored history is served under its own grant and not put in the cache again", ok.ok && !log.includes("put"), log);
   check("stored history of a replaced grant: nothing is read or charged", !bad.ok && log2.length === 0, [bad, log2]);
+}
+// What a stored generation says about itself counts, and each candidate says what it is.
+{
+  const two = [part("one"), part("one", { method: "eth_getTransactionReceipt", data_type: "receipt" })], g1 = [{ grant_id: "one.service", version: 1 }];
+  const try1 = async (rec, c, opts) => { const b = bench(rec, opts), r = await b.run([b.source("one", c)]); return [r.ok, r.reason, b.log.join(), r.charged]; };
+  for (const [name, rec, over] of [["receipts that nobody granted", one(), { parts: two }], ["a second source without a grant", one(), { parts: both.parts, grants: g1 }], ["fewer parts than the candidate claims", policy([grant("one"), grant("two")]), { parts: [part("two")], grants: [{ grant_id: "two.service", version: 1 }] }], ["no list of parts", one(), { parts: undefined }]]) {
+    const [ok, reason, log, charged] = await try1(rec, { artifact: art(over) });
+    check(`a stored generation with ${name}, offered as source one only: nothing read or charged`, !ok && log === "" && !charged && ["parts_mismatch", "provenance_missing"].includes(reason), [ok, reason, log]);
+  }
+  const stores = one({ rights: { raw_history: "refused" } });
+  for (const [name, over] of [["says nothing", { live: undefined }], ["says live and names an artifact", { live: true, artifact: art() }], ["says it is stored but names no artifact", { live: false }], ["says live with another word", { live: "yes" }]]) {
+    const r = await try1(stores, over);
+    check(`a candidate that ${name} is refused before anything is read`, !r[0] && r[1] === "origin_not_stated" && r[2] === "", r);
+  }
+  check("a stored candidate that is named needs the storage right", (await try1(stores, { artifact: art() }))[1] === "raw_history_refused" && (await try1(stores, {}))[0]);
+  const late = await try1(one(), {}, { onCache: (w) => { w.rec = one(gone); } });
+  check("withdrawn while the cache is read: no source call, no charge", !late[0] && late[1] === "rights_changed" && late[2] === "cache", late);
 }
 
 const passed = results.filter(Boolean).length;

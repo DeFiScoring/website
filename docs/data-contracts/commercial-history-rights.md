@@ -50,6 +50,8 @@ Every source of an answer must allow it. One refusal is enough.
 | Not started, expired or withdrawn | `grant_not_started`, `grant_expired`, `grant_withdrawn` |
 | Only for tests | `sandbox_only` |
 | Method, data type or country not listed | `method_not_granted`, `data_type_not_granted`, `territory_not_granted` |
+| A source that does not say whether it is live or stored | `origin_not_stated` |
+| Stored data whose own list of sources differs from what is offered | `parts_mismatch` |
 | Production before the terms are ready | `release_requirement_open` |
 
 ## Order of checks
@@ -60,12 +62,15 @@ Every source of an answer must allow it. One refusal is enough.
 4. Decide again with the current record, because a source takes time. Then charge, then deliver.
 5. If a right ends while the charge is made, nothing is delivered and the result carries `reverse_charge`. #1882 must book it.
 
+**The environment comes from the customer's key, never from the request.** A sandbox request skips the release requirements, so a request that could choose it would avoid them. This is a rule for the gateway (#1881).
+
 ## Stored data
 
-Every cache entry, history generation and index keeps the grants and versions it was made under.
+Every cache entry, history generation and index keeps the sources, grants and versions it was made under. **Its own record counts,** never what a caller says about it.
 
 - **A withdrawn grant** makes all its generations unpublishable. Publishing one again is refused.
 - **A new version** of a grant does not bring them back. It does so only when it lists the earlier version in `covers_versions`.
+- **Data stored before its grant began** is refused (`stored_before_grant`). It may be served only when a later version covers the version it was made under.
 - **Disposal:** `keep`, `delete`, `keep_internal`, or `hold`. `hold` means that nobody decided: the data is not served and not destroyed.
 
 ## To record a right
