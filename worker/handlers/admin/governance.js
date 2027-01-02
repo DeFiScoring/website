@@ -9,7 +9,7 @@
  * recovery answers 503 until its waiting period is decided.
  */
 import { handleAdminRolesList, handleAdminRolesMe, handleAdminRoleGrant, handleAdminRoleChange, handleAdminRoleRevoke } from "./roles.js";
-import { handleAdminOwnerStatus, handleAdminOwnerBootstrap, handleAdminRoleRevokeAll, handleAdminRecoveryRequest,
+import { handleAdminOwnerStatus, handleAdminOwnerBootstrap, handleAdminRoleRevokeAll, handleAdminRecoveryNotices, handleAdminRecoveryRequest,
   handleAdminRecoveryVerify, handleAdminRecoveryCancel, handleAdminRecoveryComplete } from "./owner.js";
 
 // [method, path, handler, the permission it needs]. "self": any signed-in account, about itself;
@@ -23,6 +23,7 @@ export const GOVERNANCE_ROUTES = Object.freeze([
   ["POST",  "/api/admin/roles/principals/{id}/revoke-all",   handleAdminRoleRevokeAll,    "roles.revoke"],
   ["GET",   "/api/admin/owner/status",                       handleAdminOwnerStatus,      "roles.read"],
   ["POST",  "/api/admin/owner/bootstrap",                    handleAdminOwnerBootstrap,   "nominee"],
+  ["GET",   "/api/admin/owner/recovery",                     handleAdminRecoveryNotices,  "self"],
   ["POST",  "/api/admin/owner/recovery",                     handleAdminRecoveryRequest,  "beneficiary"],
   ["POST",  "/api/admin/owner/recovery/{id}/verify",         handleAdminRecoveryVerify,   "recovery.execute"],
   ["POST",  "/api/admin/owner/recovery/{id}/cancel",         handleAdminRecoveryCancel,   "recovery.execute"],
