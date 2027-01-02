@@ -197,7 +197,7 @@ for (const id of IDS) {
   const z = createService(); z.stall(2);
   eq("the client reads on past an empty page that has a cursor", (await drain(clientOf(z, "1").transfers(ALICE, { limit: 3 }))).map((t) => t.id), list.map((t) => t.id));
   for (const [what, change] of Object.entries({ checkpoint: (m) => { m.checkpoint.hash = "0x" + "9".repeat(64); }, generation: (m) => { m.generation = "gen_9"; } })) {
-    let n = 0; const one = createService(), mixed = historyClient({ base: "https://history.invalid", key: "k", chain: "1", fetchImpl: async (url) => { const u = new URL(url), b = structuredClone(one.handle({ path: u.pathname + u.search, key: "k" }).body); if (n++ === 1) change(b.meta); return Response.json(b); } });
+    let n = 0; const one = createService(), mixed = historyClient({ base: "https://history.invalid", key: "sample-key", chain: "1", fetchImpl: async (url) => { const u = new URL(url), b = structuredClone(one.handle({ path: u.pathname + u.search, key: "sample-key" }).body); if (n++ === 1) change(b.meta); return Response.json(b); } });
     eq(`the client refuses a second page of another ${what}`, await drain(mixed.transfers(ALICE, { limit: 2 })).then((x) => x.length, (e) => e.code), "checkpoint_moved");
   }
   let calls = 0; const g = createService();
