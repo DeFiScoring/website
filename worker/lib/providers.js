@@ -377,6 +377,15 @@ export async function getNativeBalance(chain, env, address, { reader, served = (
   }
 }
 
+// How many held tokens the spam filter left out of a list that getErc20Balances
+// returned. Kept by list, so that it always belongs to the source that answered.
+// null when it is not known: tokens were received, but nobody asked for the
+// balance of the ones left out.
+const hiddenCounts = new WeakMap();
+export const hiddenTokenCount = (tokens) => hiddenCounts.get(tokens) ?? null;
+const withHidden = (shown, count) => { hiddenCounts.set(shown, count); return shown; };
+const leftOut = (chain, tokens, held) => tokens.filter((t) => t.raw > 0n).length - dropSpamTokens(held, chain.chainId).length;
+
 // `present` replaces today's path when the caller has its own order of sources.
 export async function getErc20Balances(chain, env, address, { reader, served = () => {}, present } = {}) {
   if (reader) {
@@ -400,7 +409,8 @@ export async function getErc20Balances(chain, env, address, { reader, served = (
         raw: quantity(t.balance, 'token balance'),
         source: 'moralis',
       })).filter((t) => t.contract);
-      const cleaned = largest(await withAmounts(chain, env, mapped, served));
+      const all = await withAmounts(chain, env, mapped, served);
+      const cleaned = withHidden(largest(all), hiddenTokenCount(all));
       served('legacy_moralis');
       return cleaned;
     } catch (e) { failures.push(`moralis: ${e.message || e}`); }
@@ -421,11 +431,13 @@ const largest = (tokens) => tokens.sort((a, b) => (b.amount || 0) - (a.amount ||
 // The holdings of the chain interface in the form of the Moralis tier above. Undefined when a token has no
 // decimals: its contract would be asked through another source than the one the answer names.
 function routedTokens(chain, rows) {
-  const held = heldTokens(chain, rows.map((t) => ({
+  const tokens = rows.map((t) => ({
     contract: t.token, symbol: t.symbol || 'UNKNOWN', name: t.name || 'Unknown', logo: t.logo ?? null,
     decimals: t.decimals, raw: BigInt(t.amount), source: 'moralis',
-  })));
-  return held.some((t) => t.decimals === undefined) ? undefined : largest(amountsOf(chain, held));
+  }));
+  const held = heldTokens(chain, tokens);
+  return held.some((t) => t.decimals === undefined) ? undefined
+    : withHidden(largest(amountsOf(chain, held)), leftOut(chain, tokens, held));
 }
 
 async function etherscanErc20Balances(chain, env, address, served) {
@@ -472,6 +484,8 @@ async function etherscanErc20Balances(chain, env, address, served) {
   }
   const tokens = await withAmounts(chain, env, out, served);
   served('legacy_etherscan');
+  // Received, but nobody asked whether the wallet still holds them.
+  if (cleanCandidates.length < allCandidates.length) withHidden(tokens, null);
   return tokens;
 }
 
@@ -483,7 +497,7 @@ async function withAmounts(chain, env, tokens, served) {
   const unknown = held.filter((t) => t.decimals === undefined);
   const read = await readDecimals(chain, env, unknown.map((t) => t.contract), served);
   unknown.forEach((t, i) => { t.decimals = read[i]; });
-  return amountsOf(chain, held);
+  return withHidden(amountsOf(chain, held), leftOut(chain, tokens, held));
 }
 const heldTokens = (chain, tokens) => dropSpamTokens(tokens.filter((t) => t.raw > 0n)
   .map((t) => ({ ...t, decimals: t.decimals ?? undefined })), chain.chainId);

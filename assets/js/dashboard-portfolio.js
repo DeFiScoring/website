@@ -27,6 +27,18 @@
     el.style.display = ""; el.textContent = text;
   }
 
+  // A holding the spam filter left out is missing from the list and the total, so the page says so. A chain
+  // whose left-out tokens could not be counted is named as such, never as 0. A failed chain is not this note's.
+  function hiddenNote(data) {
+    const n = data.hiddenTokenCount;
+    const uncounted = (Array.isArray(data.chains) ? data.chains : [])
+      .filter((c) => c && c.hiddenTokenCount === null && !(c.errors && c.errors.length)).map((c) => c.chainName);
+    return [
+      n > 0 ? n + (n === 1 ? " token was" : " tokens were") + " left out as likely spam and " + (n === 1 ? "is" : "are") + " not in the total." : "",
+      uncounted.length ? "On " + uncounted.join(", ") + ", tokens that look like spam were left out without being counted." : "",
+    ].filter(Boolean).join(" ");
+  }
+
   async function refresh() {
     const wallet = window.DefiState.wallet;
     const empty = document.getElementById("port-empty");
@@ -77,7 +89,7 @@
       // was unavailable the worker priced in USD; say so rather than relabel.
       const fxNote = data.requested_fiat && data.fiat && data.requested_fiat !== data.fiat
         ? "Shown in " + data.fiat + ": the USD→" + data.requested_fiat + " rate is unavailable right now." : "";
-      setNotice("port-notice", [fxNote, data.notice || ""].filter(Boolean).join(" "));
+      setNotice("port-notice", [fxNote, hiddenNote(data), data.notice || ""].filter(Boolean).join(" "));
       // #743: the flag-gated "Create a report" link on this page listens for
       // this. The data stays in the page; nothing is sent anywhere.
       document.dispatchEvent(new CustomEvent("defi:portfolio-loaded", { detail: data }));
