@@ -1,0 +1,29 @@
+{
+  "schema": "chain-history-infra/1",
+  "issue": 1875,
+  "status": "design",
+  "note": "What each environment of the Chain History Worker binds. The Wrangler config beside this file must say the same: scripts/history-infra-check.mjs compares them. Nothing named here exists. A null decision is open and blocks provisioning.",
+  "hold": true,
+  "worker": "chain-history",
+  "environments": ["dev", "staging", "production"],
+  "decisions": {
+    "region": null,
+    "connector_hostname": null,
+    "monthly_ceiling_usd": null,
+    "backfill_daily_read_budget": null
+  },
+  "bindings": [
+    { "name": "HISTORY_META", "type": "d1", "resource": "chain-history-meta", "holds": "segment manifests, watermarks, coverage and pending work; no chain payloads" },
+    { "name": "HISTORY_SEGMENTS", "type": "r2", "resource": "chain-history-segments", "holds": "immutable compressed segments under their digest" },
+    { "name": "HISTORY_EXPORTS", "type": "r2", "resource": "chain-history-exports", "holds": "customer downloads, rebuilt from segments" },
+    { "name": "HISTORY_INGEST", "type": "queue", "resource": "chain-history-ingest", "holds": "references to new segments" },
+    { "name": "HISTORY_BACKFILL", "type": "queue", "resource": "chain-history-backfill", "holds": "references to bounded height ranges" },
+    { "name": "HISTORY_PAYER", "type": "durable_object", "class": "HistoryPayer", "holds": "one object per payer: credits, caps and idempotency keys (#1882)" },
+    { "name": "HISTORY_CHAIN", "type": "durable_object", "class": "HistoryChain", "holds": "one object per chain: connector sessions, leases, fencing epoch and capacity pools" },
+    { "name": "HISTORY_AUTHORITY", "type": "service", "resource": "chain-history-authority", "entrypoint": "HistoryAuthority", "holds": "asks who may read what, before dispatch, on a cache hit and before release (#1881)" }
+  ],
+  "shared_services": { "production": { "HISTORY_AUTHORITY": "defiscoring" } },
+  "vars": { "HISTORY_DISPATCH": "off", "HISTORY_BACKFILL_STATE": "stopped" },
+  "queue_limits": { "max_batch_size": 10, "max_retries": 3 },
+  "pools": { "scoring": 4, "user_reads": 3, "backfill": 1 }
+}
