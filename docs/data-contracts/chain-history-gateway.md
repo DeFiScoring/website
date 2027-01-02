@@ -101,7 +101,9 @@ refused members are looked up at the same time, within one `settle_ms`.
 ## History that no second source has checked
 
 Stored is not enough. Before each read the gateway asks the chain's `coverage()`. A
-height counts only in a range with `measured`, and only for the method that was asked.
+height counts only in a range with `measured`, and only for its own method. An answer
+needs every method it carries: a block `headers` and `bodies`, with whole transactions
+also `transactions`, and a receipt also `logs`.
 
 - Otherwise the answer is `history_unavailable` with the gap, here `not_checked`. It is
   free. Where the heights are known, no source is asked.
@@ -110,8 +112,8 @@ height counts only in a range with `measured`, and only for the method that was 
 - Coverage that is down, of another generation, or shorter than the checkpoint serves nothing.
 
 **This is the strict default. Whether unchecked history may be served with a mark is
-open for the owner.** Each read asks for the coverage once, so a store should keep it
-at hand.
+open for the owner.** A request asks for the coverage once, also for a batch, and again
+only if the chain has moved meanwhile. A store should keep it at hand.
 
 ## What the parts must provide
 

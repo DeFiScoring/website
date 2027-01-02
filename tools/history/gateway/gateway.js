@@ -162,17 +162,18 @@ export function createGateway({ config, authority, ledgerFor, policy, chains, po
       const at = { ...resolve(op, head.checkpoint), ...(op.kind === "logs" || op.kind === "transfers" ? { limit: page?.limit ?? LIMITS.log_results } : {}) }, after = begun?.after ?? null;
       const shown = (v) => (ctx.rpc ? rpcResult(at, v) : restData(at, v));
       // What no second source has checked is not served, from no source and no cache, and is never called absent.
-      let coverage;
-      try { coverage = await until(signal, () => c.coverage()); } catch (e) { refuse(e.code === "timeout" ? "timeout" : "source_unavailable"); }
-      if (coverage?.generation !== head.generation || !reaches(coverage.checkpoint?.number)) refuse("source_unavailable");   // it moved between two questions
-      const gaps = (heights) => gapsBetween(coverage, servedFrom(at), heights) ?? refuse("inconsistent_source");
+      // One question for all members of a request, and a second one only when the chain has moved since.
+      const fits = (x) => x?.generation === head.generation && reaches(x.checkpoint?.number);
+      if (!fits(ctx.coverage)) { try { ctx.coverage = await until(signal, () => c.coverage()); } catch (e) { refuse(e.code === "timeout" ? "timeout" : "source_unavailable"); } }
+      const coverage = fits(ctx.coverage) ? ctx.coverage : refuse("source_unavailable");
+      const gaps = (heights, absent) => gapsBetween(coverage, servedFrom(at, absent), heights) ?? refuse("inconsistent_source");
       const asked = at.height !== undefined || at.from !== undefined ? gaps(heightsOf(at, {}, head.checkpoint.number)) : [];
       if (asked.length) refuse("history_unavailable", { missing: asked, checkpoint: head.checkpoint });
       const good = (v) => {
         if (!answers(at, v, head.checkpoint)) { failure = "inconsistent_source"; return false; }
         const heights = heightsOf(at, v, head.checkpoint.number);
         if (!heights) { failure = "inconsistent_source"; return false; }
-        missing = gaps(heights);
+        missing = gaps(heights, v.data === null);
         if (missing.length) { failure = "history_unavailable"; return false; }
         if (ctx.bytes + bytes(shown(v)) > limits.response_bytes) { failure = "result_too_large"; return false; }
         return true;

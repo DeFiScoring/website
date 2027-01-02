@@ -70,8 +70,16 @@ const ASKED_AS = Object.freeze({
   headers: blocks(false), bodies: blocks(true), transactions: [{ kind: "transaction", method: "eth_getTransactionByHash" }], receipts: [{ kind: "receipt", method: "eth_getTransactionReceipt" }], logs: [{ kind: "logs", method: "eth_getLogs" }], state,
 });
 export const askedAs = (method) => ASKED_AS[method] ?? [{ kind: "transfers", method: "transfers" }];
-/** What has to be checked before an answer of this kind is served. */
-export const servedFrom = (op) => (op.kind === "block" ? ["bodies"] : op.kind === "transfers" ? op.kinds.map((k) => "transfers." + k) : [{ transaction: "transactions", receipt: "receipts" }[op.kind] ?? op.kind]);
+/** Every method that an answer carries: each has to be checked. An absence carries no logs and no transactions of a block. */
+export function servedFrom(op, absent = false) {
+  switch (op.kind) {
+    case "block": return ["headers", "bodies", ...(op.full && !absent ? ["transactions"] : [])];
+    case "transaction": return ["transactions"];
+    case "receipt": return absent ? ["receipts"] : ["receipts", "logs"];
+    case "transfers": return op.kinds.map((k) => "transfers." + k);
+    default: return [op.kind];
+  }
+}
 /** Where an answer comes from: [from, to], or null when the source did not say. An absence comes from all of it. */
 export function heightsOf(op, { data, height }, top) {
   if (op.height !== undefined) return [op.height, op.height];
