@@ -4,9 +4,11 @@
 // without one nothing is priced and nothing is sold. It shares nothing with the
 // AI price book (#857).
 //
-//   { schema, version, state: 'test' | 'approved', approval, cache_hits,
+//   { schema, version, state: 'test' | 'approved', approval, cache_hits, repeats,
 //     methods: { [method]: { units, credits_per_unit } } }
 //
+// `repeats` is { free, within_s }: how often, and for how long after the charge, a
+// paid key gets its answer again. null: not decided, so no repeat is served.
 // `cache_hits` is the disclosed cache rule: 'same_price' or 'free'. How many
 // sources were asked never changes a price.
 // ----------------------------------------------------------------------------
@@ -22,6 +24,7 @@ export function tariffProblems(t, mode) {
   const p = [];
   if (!whole(t.version, 1)) p.push('version');
   if (t.cache_hits !== 'same_price' && t.cache_hits !== 'free') p.push('cache_hits');
+  if (t.repeats !== null && !(whole(t.repeats?.free, 1) && whole(t.repeats?.within_s, 1))) p.push('repeats');
   if (mode === 'test' ? t.state !== 'test' : t.state !== 'approved') p.push('state');
   const a = t.approval;
   if (t.state === 'approved' && !(a && /^role:[a-z][a-z-]*$/.test(a.by || '') && /^\d{4}-\d{2}-\d{2}$/.test(a.on || '') && a.reference)) p.push('approval');
@@ -34,5 +37,5 @@ export function tariffProblems(t, mode) {
 /** Most one answer of `method` can cost, or null when it has no price. */
 export function quote(tariff, method) {
   const m = tariff && Object.hasOwn(tariff.methods, method) ? tariff.methods[method] : null;
-  return m ? { tariff_version: tariff.version, units: m.units, max_credits: m.units * m.credits_per_unit, cache_hits: tariff.cache_hits } : null;
+  return m ? { tariff_version: tariff.version, units: m.units, max_credits: m.units * m.credits_per_unit, cache_hits: tariff.cache_hits, repeats: tariff.repeats } : null;
 }

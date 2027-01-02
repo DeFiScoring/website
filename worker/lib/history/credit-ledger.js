@@ -31,7 +31,7 @@ const ORG = 'organization';
 /** Codes of the public contract (#1873) for a refusal here. null: the contract has no code for it yet. */
 export const PUBLIC_CODE = Object.freeze({
   insufficient_credits: 'spend_limit_reached', over_organization_cap: 'spend_limit_reached', over_project_cap: 'spend_limit_reached',
-  cap_not_set: 'access_denied', idempotency_conflict: null, in_progress: null, ledger_stopped: null, no_tariff: null, not_priced: null, quote_changed: null,
+  cap_not_set: 'access_denied', idempotency_conflict: null, in_progress: null, repeat_not_set: null, repeats_used: null, repeat_too_late: null, ledger_stopped: null, no_tariff: null, not_priced: null, quote_changed: null,
 });
 
 const TABLES = [
@@ -41,7 +41,7 @@ const TABLES = [
   `CREATE TABLE IF NOT EXISTS entries (seq INTEGER PRIMARY KEY, effect TEXT NOT NULL UNIQUE, kind TEXT NOT NULL, ref TEXT NOT NULL, available INTEGER NOT NULL, held INTEGER NOT NULL,
      captured INTEGER NOT NULL, funded INTEGER NOT NULL, at INTEGER NOT NULL, note TEXT)`,
   `CREATE TABLE IF NOT EXISTS holds (key TEXT PRIMARY KEY, attempt INTEGER NOT NULL, fingerprint TEXT NOT NULL, project TEXT NOT NULL, period TEXT NOT NULL, method TEXT NOT NULL, tariff_version INTEGER NOT NULL,
-     units INTEGER NOT NULL, cache_hits TEXT NOT NULL, max INTEGER NOT NULL, charged INTEGER NOT NULL DEFAULT 0, state TEXT NOT NULL, expires_at INTEGER NOT NULL, settled_at INTEGER, result TEXT, reason TEXT) WITHOUT ROWID`,
+     units INTEGER NOT NULL, cache_hits TEXT NOT NULL, repeats_left INTEGER, repeat_ms INTEGER, max INTEGER NOT NULL, charged INTEGER NOT NULL DEFAULT 0, state TEXT NOT NULL, expires_at INTEGER NOT NULL, settled_at INTEGER, result TEXT, reason TEXT) WITHOUT ROWID`,
   `CREATE INDEX IF NOT EXISTS holds_open ON holds (expires_at) WHERE state = 'held'`,
   `CREATE TABLE IF NOT EXISTS caps (scope TEXT PRIMARY KEY, credits INTEGER NOT NULL) WITHOUT ROWID`,
   `CREATE TABLE IF NOT EXISTS spend (period TEXT NOT NULL, scope TEXT NOT NULL, credits INTEGER NOT NULL, PRIMARY KEY (period, scope)) WITHOUT ROWID`,
@@ -167,7 +167,8 @@ export class CreditLedger {
 
   /**
    * Hold the full price of one answer. The same key returns what happened to
-   * it; other input under that key conflicts. After a release, which charged
+   * it. Each repeat of a paid key is counted here, before it can cost a source
+   * read, and ends after the number and the time set in the tariff. Other input under that key conflicts. After a release, which charged
    * nothing, the same key may try again as the next attempt.
    */
   reserve({ key, fingerprint, project, method, tariff_version }) {
@@ -180,7 +181,15 @@ export class CreditLedger {
       if (old) {
         if (old.fingerprint !== fingerprint || old.project !== project || old.method !== method) return no('idempotency_conflict');
         if (old.state === 'held') return no('in_progress', { retry_at: old.expires_at });
-        if (old.state !== 'released') return { ok: true, replay: true, receipt: this.receipt(old) };
+        if (old.state === 'reversed') return { ok: true, replay: true, receipt: this.receipt(old) };
+        if (old.state === 'captured') {
+          const receipt = this.receipt(old);
+          if (old.repeats_left === null) return no('repeat_not_set', { receipt });
+          if (now >= old.settled_at + old.repeat_ms) return no('repeat_too_late', { receipt });
+          if (old.repeats_left < 1) return no('repeats_used', { receipt });
+          this.sql.exec('UPDATE holds SET repeats_left = repeats_left - 1 WHERE key = ?', key);
+          return { ok: true, replay: true, receipt, repeats_left: old.repeats_left - 1 };
+        }
       }
       const a = this.account();
       if (a.stopped) return no('ledger_stopped');
@@ -196,9 +205,9 @@ export class CreditLedger {
       }
       if (max > a.available) return no('insufficient_credits');
       const attempt = (old?.attempt ?? 0) + 1, expires_at = now + HOLD_TTL_MS;
-      this.sql.exec(`INSERT INTO holds (key, attempt, fingerprint, project, period, method, tariff_version, units, cache_hits, max, state, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'held', ?)
-        ON CONFLICT (key) DO UPDATE SET attempt = excluded.attempt, period = excluded.period, tariff_version = excluded.tariff_version, units = excluded.units, cache_hits = excluded.cache_hits, max = excluded.max,
-          state = 'held', expires_at = excluded.expires_at, settled_at = NULL, reason = NULL`, key, attempt, fingerprint, project, period, method, q.tariff_version, q.units, q.cache_hits, max, expires_at);
+      this.sql.exec(`INSERT INTO holds (key, attempt, fingerprint, project, period, method, tariff_version, units, cache_hits, repeats_left, repeat_ms, max, state, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'held', ?)
+        ON CONFLICT (key) DO UPDATE SET attempt = excluded.attempt, period = excluded.period, tariff_version = excluded.tariff_version, units = excluded.units, cache_hits = excluded.cache_hits, repeats_left = excluded.repeats_left, repeat_ms = excluded.repeat_ms, max = excluded.max,
+          state = 'held', expires_at = excluded.expires_at, settled_at = NULL, reason = NULL`, key, attempt, fingerprint, project, period, method, q.tariff_version, q.units, q.cache_hits, q.repeats?.free ?? null, q.repeats ? q.repeats.within_s * 1000 : null, max, expires_at);
       this.spend({ period, project }, max);
       this.post(`hold:${key}/${attempt}`, 'hold', key, { available: -max, held: max }, now);
       return { ok: true, attempt, max_credits: max, expires_at };

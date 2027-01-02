@@ -18,7 +18,7 @@ const clean = (L) => L.audit({ full: true }).ok;
 // ---- tariff ----
 check("a test tariff fits a test ledger only", tariffProblems(tariff(), "test").length === 0 && tariffProblems(tariff(), "live").includes("state"));
 check("a live tariff needs an approval with role, date and reference", tariffProblems(tariff({ state: "approved" }), "live").includes("approval") && tariffProblems(tariff({ state: "approved", approval: { by: "role:test-owner", on: "2027-01-10", reference: "#1882" } }), "live").length === 0);
-for (const [name, over] of [["no cache rule", { cache_hits: undefined }], ["version 0", { version: 0 }], ["no methods", { methods: {} }], ["a fraction of a credit", { methods: { a: { units: 1, credits_per_unit: 0.5 } } }], ["a price of 0", { methods: { a: { units: 1, credits_per_unit: 0 } } }], ["an AI price book", { schema: "ai-price-book/1" }]])
+for (const [name, over] of [["no cache rule", { cache_hits: undefined }], ["repeats left out", { repeats: undefined }], ["0 repeats", { repeats: { free: 0, within_s: 60 } }], ["repeats without an end", { repeats: { free: 3 } }], ["version 0", { version: 0 }], ["no methods", { methods: {} }], ["a fraction of a credit", { methods: { a: { units: 1, credits_per_unit: 0.5 } } }], ["a price of 0", { methods: { a: { units: 1, credits_per_unit: 0 } } }], ["an AI price book", { schema: "ai-price-book/1" }]])
   check(`tariff with ${name} is refused`, tariffProblems(tariff(over), "test").length > 0 && newLedger({ doc: tariff(over), credits: 5 }).L.reserve(ask("a")).code === "no_tariff");
 check("price = units × credits per unit; an unknown method has none", quote(tariff(), "eth_getBalance").max_credits === 10 && quote(tariff(), "toString") === null && quote(null, "eth_getLogs") === null);
 
@@ -93,6 +93,18 @@ for (const [name, over] of [["no key", { key: "" }], ["a key with a slash", { ke
   check("cache rule 'free': nothing is charged and the hold comes back", c.receipt.usage.charged === false && c.receipt.usage.units === "0" && bal(L) === "1000/0/0/1000" && clean(L), c);
   const s = newLedger().L; s.reserve(ask("a"));
   check("cache rule 'same_price': the same price", s.capture({ key: "a", attempt: 1, result: sha(2), from_cache: true }).receipt.credits === 1);
+}
+
+// ---- repeats ----
+{
+  const t = newLedger(); pay(t.L, "a"); const r = [1, 2, 3, 4, 5].map(() => t.L.reserve(ask("a")));
+  check("a paid key is repeated as often as the tariff says, then no more", r.map((x) => x.repeats_left ?? x.code).join() === "2,1,0,repeats_used,repeats_used" && r[4].receipt.credits === 1 && bal(t.L) === "999/0/1/1000" && clean(t.L), r);
+  const u = newLedger(); pay(u.L, "a"); u.clock.at += 3600_000 - 1; const last = u.L.reserve(ask("a")); u.clock.at += 1;
+  check("and only within its time", last.ok && u.L.reserve(ask("a")).code === "repeat_too_late");
+  const n = newLedger({ doc: tariff({ repeats: null }) }).L; pay(n, "a");
+  check("not decided: no repeat, and the receipt is shown", n.reserve(ask("a")).code === "repeat_not_set" && n.reserve(ask("a")).receipt.credits === 1);
+  n.setTariff(tariff({ version: 2 }));
+  check("a later rule does not change an old charge", n.reserve(ask("a")).code === "repeat_not_set");
 }
 
 // ---- payments ----
@@ -181,7 +193,7 @@ check("the synthetic policy is valid", P.policyProblems(policy()).length === 0, 
 function paidPath({ rec = policy(), read = {}, cached = false, ledger = {}, ...rest } = {}) {
   const t = newLedger({ credits: 100, ...rest }), state = { rec, calls: [], order: [] }, store = new Map();
   const real = Object.fromEntries(["reserve", "capture", "release", "reverse", "status"].map((op) => [op, async (a) => { state.order.push(op); return t.L[op](a); }]));
-  const run = createPaidRead({ ledger: { ...real, ...Object.fromEntries(Object.entries(ledger).map(([k, f]) => [k, (a) => f(real[k], a, state)])) }, policy: () => state.rec, now: () => t.clock.at, check: async (v) => Array.isArray(v?.logs),
+  const run = createPaidRead({ ledger: { ...real, ...Object.fromEntries(Object.entries(ledger).map(([k, f]) => [k, (a) => f(real[k], a, state)])) }, policy: () => state.rec, now: () => t.clock.at, check: async (v) => { if (v === "crash") throw new Error("unreadable"); return Array.isArray(v?.logs); },
     cache: cached ? { get: async (k) => store.get(k) ?? null, put: async (k, v) => { store.set(k, v); } } : null });
   const source = (id) => ({ id, parts: [{ source: id, method: "eth_getLogs", data_type: "log" }], read: async () => { state.calls.push(id); state.order.push(`source:${id}`); return read[id] ? read[id](state) : { logs: [1] }; } });
   return { ...t, state, store, go: (key, over = {}) => run({ key, project: "p1", method: "eth_getLogs", tariff_version: 1, cache_key: "q1", call: { from: 1, to: 9 }, candidates: [source("one"), source("two")],
@@ -238,8 +250,19 @@ for (const [name, opts, want] of [["no credits", { credits: 0 }, "insufficient_c
 for (const [rule, want] of [["same_price", "98/0/2/100"], ["free", "99/0/1/100"]]) {
   const t = paidPath({ cached: true, doc: tariff({ cache_hits: rule }) }); await t.go("a"); const r = await t.go("b");
   check(`from the cache with rule '${rule}'`, r.ok && t.state.calls.length === 1 && bal(t.L) === want, { r, b: bal(t.L) });
-  t.store.set("q1", { ...t.store.get("q1"), value: "broken" }); const x = await t.go("c");
-  check(`a broken cache entry is neither sent nor charged ('${rule}')`, !x.ok && x.reason === "result_invalid" && bal(t.L) === want, x);
+  t.store.set("q1", { ...t.store.get("q1"), value: "broken" }); const held = t.L.account().captured, x = await t.go("c");
+  check(`a damaged cache entry is a miss: the source answers, at one price, and replaces it ('${rule}')`, x.ok && x.receipt.credits === 1 && t.state.calls.length === 2 && t.L.account().captured === held + 1 && t.store.get("q1").value !== "broken", x);
+  t.store.set("q1", { ...t.store.get("q1"), value: "crash" });
+  check(`also when the check itself fails on it ('${rule}')`, (await t.go("d")).ok && t.state.calls.length === 3);
+}
+{
+  const t = paidPath({ cached: true, read: { one: fail, two: fail } }); t.store.set("q1", { value: "broken", artifact: { store: "cache", environment: "production", chain: "ethereum", parts: [{ source: "one", method: "eth_getLogs", data_type: "log" }], grants: P.historyDecision(policy(), { environment: "production", chain: "ethereum", tenant_use: "personal", territory: "CH", delivery: "response", parts: [{ source: "one", method: "eth_getLogs", data_type: "log" }], store: "cache" }, t.clock.at).grants, stored_at: t.clock.at } });
+  const r = await t.go("a");
+  check("a damaged entry and no working source: nothing sent, nothing charged", !r.ok && r.usage.charged === false && t.state.calls.join() === "one,two" && bal(t.L) === "100/0/0/100", r);
+  const u = paidPath(), out = []; for (let i = 0; i < 50; i++) { out.push(await u.go("a")); u.clock.at += 60_000; }
+  check("one paid key sent 50 times: 4 source reads in all, then a refusal with the receipt", u.state.calls.length === 4 && out.filter((x) => x.ok).length === 4 && out[49].receipt.credits === 1 && ["repeats_used", "repeat_too_late"].includes(out[49].reason) && bal(u.L) === "99/0/1/100", { n: u.state.calls.length, last: out[49] });
+  const w = paidPath({ read: { one: (s) => ({ logs: [s.calls.length] }) } }), ch = []; for (let i = 0; i < 9; i++) ch.push((await w.go("a")).reason);
+  check("a changed answer uses up repeats too", w.state.calls.length === 4 && ch.slice(1).join() === "result_changed,result_changed,result_changed,repeats_used,repeats_used,repeats_used,repeats_used,repeats_used", ch);
 }
 {
   // A batch of five with two credits: each member by itself.

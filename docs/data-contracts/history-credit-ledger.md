@@ -29,13 +29,17 @@ Parent: #1871. Rights: [commercial-history-rights.md](commercial-history-rights.
 | Worker disappears | None. The hold ends after two minutes, and a late charge is refused |
 | Reply of the ledger lost | The charge is asked for again and counts once |
 | Lost again | Nothing is sent. The result is `charge_unconfirmed` with no usage figure. The same key clears it up |
-| Same key, same request | The original receipt. The answer is read again without a charge |
+| Same key, same request, already paid | The answer again without a charge, as often and as long as the tariff's `repeats` allows. Each try counts, also one that fails |
+| No repeats left, too late, or `repeats` not decided | `repeats_used`, `repeat_too_late` or `repeat_not_set`, with the receipt. No source is asked |
 | Same key, other request | `idempotency_conflict` |
 | Same key after a hold was given back | A new attempt. The old one can no longer charge |
 | Paid answer has changed since | `result_changed` with the receipt. A person decides about a refund |
 | Answer from the cache | As the tariff says: `same_price` or `free` |
+| Damaged cache entry | Counts as a miss. A source is asked, at one price |
 
-**Batch:** each member has its own key, price and outcome. Its fingerprint covers the whole batch, so a changed batch conflicts.
+**Batch:** each member has its own key, price and outcome. Its fingerprint covers the whole batch, so a changed batch conflicts. **A customer's own key must not contain `#`:** `k#0` is member 0 of batch `k`. The gateway (#1881) refuses it. Without that, two requests could conflict, but never be charged wrongly.
+
+**Failed requests are free, so the ledger does not limit how many sources they cost.** The request limits of #1881 must do that.
 
 **Month:** a hold counts for the month in which it was made (UTC), also when it is charged or given back later.
 
@@ -47,6 +51,8 @@ Parent: #1871. Rights: [commercial-history-rights.md](commercial-history-rights.
 - A test payment never credits a live ledger, and the reverse.
 - A refund covers unused credits only, never more than was bought.
 - A chargeback takes back the rest of the purchase, also below zero. New calls then stop. A won dispute restores the same amount.
+- **A refund starts in the ledger,** then goes to the payment provider. If someone refunds at the provider first and the credits are used, `refund` says `credits_used`, and the two differ. For a full refund, a person books it with `chargeback` under the provider's refund number. A step for a partial one is not built; such a case stays on the list of differences.
+- **A chargeback can arrive before its purchase.** It then gets `purchase_unknown`. The caller must keep it and try again until it is booked. Otherwise the purchase is credited in full.
 
 ## Books
 
@@ -75,11 +81,11 @@ Statements across organizations need a copy in D1. **No migration is included.**
 
 ## Codes missing in the contract (#1873)
 
-`idempotency_conflict`, `in_progress`, `quote_changed`, and one code for "billing is stopped". `PUBLIC_CODE` maps the others and marks these as `null`. The contract also needs a header for the customer's key.
+`idempotency_conflict`, `in_progress`, `quote_changed`, one for a repeat that has ended, and one code for "billing is stopped". `PUBLIC_CODE` maps the others and marks these as `null`. The contract also needs a header for the customer's key.
 
 ## Open
 
-- Tariff, cache rule, credit expiry, refund rules and limits: owner.
+- Tariff, cache rule, number and time of free repeats, credit expiry, refund rules and limits: owner.
 - How long rows and keys are kept. Nothing is deleted today.
 - Invoiced customers: not built. An organization has prepaid credits only.
 - Binding, payment provider and live use: separate approval.

@@ -2,7 +2,7 @@
 import { DatabaseSync } from "node:sqlite";
 import { CreditLedger } from "../../../worker/lib/history/credit-ledger.js";
 
-export const tariff = (over = {}) => ({ schema: "chain-history-tariff/1", version: 1, state: "test", approval: null, cache_hits: "same_price",
+export const tariff = (over = {}) => ({ schema: "chain-history-tariff/1", version: 1, state: "test", approval: null, cache_hits: "same_price", repeats: { free: 3, within_s: 3600 },
   methods: { eth_getLogs: { units: 1, credits_per_unit: 1 }, eth_getBalance: { units: 2, credits_per_unit: 5 } }, ...over });
 export const sha = (n) => "sha256:" + n.toString(16).padStart(64, "0");
 export const ask = (key, over = {}) => ({ key, fingerprint: sha(1), project: "p1", method: "eth_getLogs", tariff_version: 1, ...over });

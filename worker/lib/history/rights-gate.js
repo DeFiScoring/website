@@ -7,6 +7,7 @@
 //
 //   policy()           the current record (never a copy the caller kept)
 //   cache              { get(key), put(key, { value, artifact }) } or null
+//   usable(value)      false for a cached answer that is damaged: a miss
 //   charge(receipt, value)  books one successful answer (paid-read.js, #1882)
 //
 // candidates: [{ id, parts, read(), artifact? }] in order of preference. `parts`
@@ -18,7 +19,7 @@ import { historyDecision, storedDecision } from './commercial-policy.js';
 
 const refusal = (reason, refused = []) => ({ ok: false, reason, refused, charged: false });
 
-export function createRightsGate({ policy, charge, cache = null, now = () => Date.now() }) {
+export function createRightsGate({ policy, charge, cache = null, usable = async () => true, now = () => Date.now() }) {
   const current = () => { try { return policy(); } catch { return null; } };
   const decide = (c, request) => (c.artifact
     ? storedDecision(current(), { ...c.artifact, parts: c.parts }, request, now())
@@ -49,8 +50,12 @@ export function createRightsGate({ policy, charge, cache = null, now = () => Dat
       // Only what a permitted candidate could have answered: a cache never widens the choice of sources.
       if (hit?.artifact?.store === 'cache' && Array.isArray(parts) && open.some((c) => sameParts(parts, c.parts))) {
         const allowed = () => storedDecision(current(), hit.artifact, request, now());
-        const d = allowed();
-        if (d.permitted) return deliver(hit.value, d, 'cache', allowed);
+        if (allowed().permitted) {
+          let good = false;
+          try { good = await usable(hit.value); } catch { /* not readable: a miss */ }
+          const d = allowed(); // checking waits too
+          if (good && d.permitted) return deliver(hit.value, d, 'cache', allowed);
+        }
       }
     }
 

@@ -9,7 +9,8 @@
 // own price and its own outcome.
 //
 //   ledger     async { quote, reserve, capture, release, reverse, status }
-//   check      (value) → true when the answer is complete and valid
+//   check      (value) → true when the answer is complete and valid. A cached
+//              answer that fails it counts as a miss.
 //   candidates as for the rights gate. However many are tried, one price counts.
 // ----------------------------------------------------------------------------
 
@@ -44,7 +45,7 @@ export function createPaidRead({ ledger, policy, cache = null, check, now = () =
     };
 
     const gate = createRightsGate({
-      policy, cache, now,
+      policy, cache, now, usable: check,
       charge: async ({ from }, value) => {
         await reserve();
         if (!(await check(value))) { refused = { code: 'result_invalid' }; throw new Error(refused.code); }
