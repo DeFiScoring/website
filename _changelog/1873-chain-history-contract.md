@@ -8,6 +8,8 @@ Documents and one offline suite. No service, route, key, price or setting.
 - It tells apart what does not exist, what is not covered, what is not final,
   what a reorganization replaced, and too many requests. A refusal is never
   charged.
+- History that is stored but that no second source has checked is a gap
+  (`not_checked`). It is not served. This default is open for the owner.
 - A customer can repeat a request under an `Idempotency-Key` and pays once.
   Billing, a full service and a service that is off have codes of their own.
 - A page says when more follows. A short or empty page with a cursor is not an
