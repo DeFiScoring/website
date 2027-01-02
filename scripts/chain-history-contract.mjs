@@ -64,7 +64,7 @@ export function errorFixtures() {
     range_too_large: { rest: [logs(`from_block=0&to_block=${C.LIMITS.log_range_blocks}&address=${TOKEN}`)], rpc: [filter({ fromBlock: "earliest", toBlock: "finalized", address: TOKEN }), { head: C.LIMITS.log_range_blocks }] },
     result_too_large: { rest: null, rpc: made("result_too_large").rpc },
     history_unavailable: { rest: [logs(`from_block=400&to_block=700&address=${TOKEN}`)], rpc: [filter({ fromBlock: "0x190", toBlock: "0x2bc", address: TOKEN })] },
-    rate_limited: made("rate_limited"), 
+    rate_limited: made("rate_limited"),
     ...Object.fromEntries(["inconsistent_source", "source_unavailable", "timeout", "price_changed", "idempotency_conflict", "request_in_progress", "repeat_ended", "answer_changed",
       "not_enabled", "authority_unavailable", "at_capacity", "billing_unavailable", "charge_unconfirmed"].map((c) => [c, made(c)])),
   };
