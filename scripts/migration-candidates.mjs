@@ -26,13 +26,16 @@
 // stack (one head contains the other) as an in-stack edit, otherwise as a
 // divergent copy that a merge would resolve by whichever lands last. Identical
 // bodies under two different names are reported as a stale copy of a renumber.
+// Seed fixtures are composed from the pinned base and candidate heads too.
+// Only literal stage declarations and SQL blobs are read; conflicting fixture
+// revisions, removed stages, or inconsistent stage ordering fail the run.
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { checkOrdering, checkPopulatedUpgrade, loadDir, contentFindings, checkAllocation } from "../test/migrations-order.mjs";
+import { checkOrdering, checkPopulatedUpgrade, loadDir, contentFindings, checkAllocation, composeCandidateFixtures } from "../test/migrations-order.mjs";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const git = (...a) => execFileSync("git", a, { cwd: repoRoot, encoding: "utf8", maxBuffer: 64 << 20 }).trim();
@@ -112,6 +115,8 @@ for (const spec of specs) {
 const contains = (a, b) => { try { git("merge-base", "--is-ancestor", a, b); return true; } catch { return false; } };
 const content = contentFindings(copies, contains);
 notes.push(...content.notes); errors.push(...content.errors);
+const seed = composeCandidateFixtures(baseSha, heads, (ref, file) => blob(`${ref}:${file}`), contains);
+errors.push(...seed.errors);
 let allocation = [];
 let retiredSlots = [];
 if (indexSpec) {
@@ -127,10 +132,16 @@ try {
   if (writeDir) { mkdirSync(writeDir, { recursive: true }); for (const [name, f] of files) writeFileSync(path.join(writeDir, name), f.sql); }
   const migs = loadDir(dir);
   const ord = checkOrdering(migs.map((m) => m.name), retiredSlots);
-  const up = checkPopulatedUpgrade(migs);
+  const slots = new Set(migs.map(m => Number(m.name.slice(0, 4))));
+  for (const s of seed.stages) if (!slots.has(s.after)) errors.push(`seed stage ${s.file} has no migration at ${s.after}`);
+  const fixturesDir = path.join(dir, "fixtures");
+  mkdirSync(fixturesDir);
+  for (const stage of seed.stages) writeFileSync(path.join(fixturesDir, stage.file), stage.sql);
+  const up = checkPopulatedUpgrade(migs, { seeds: seed.stages, fixturesDir });
   const report = {
     base: baseSha, index: indexSpec ?? null, heads, allocation, content_notes: notes,
     order: migs.map((m) => `${m.name} (${files.get(m.name).from})`),
+    seed_fixtures: seed.stages.map(({ file, after, ref, sql }) => ({ file, after, ref, sha256: sha256(sql) })),
     ordering_errors: ord.errors, errors,
     upgrade: up.steps.filter((s) => Number(s.name.slice(0, 4)) > 14), upgrade_errors: up.errors, tables: up.tables,
   };
@@ -147,6 +158,8 @@ try {
     for (const o of report.order.filter((o) => Number(o.slice(0, 4)) > 14)) console.log(`  ${o}`);
     console.log("ordering:"); for (const e of ord.errors) console.log(`  ✗ ${e}`); if (!ord.errors.length) console.log(retiredSlots.length ? "  ✓ unique, contiguous except explicitly retired slots" : "  ✓ unique, contiguous");
     for (const e of errors) console.log(`  ✗ ${e}`);
+    console.log("seed fixtures:");
+    for (const s of report.seed_fixtures) console.log(`  ${s.file} after ${s.after} @ ${s.ref.slice(0, 8)} (${s.sha256.slice(0, 16)})`);
     console.log(`populated upgrade (${up.tables} tables at the end):`);
     for (const s of report.upgrade) console.log(`  ${s.ok ? "✓" : "✗"} ${s.name}${s.notes.length ? "\n      " + s.notes.join("\n      ") : ""}`);
     const unattributed = up.errors.filter((e) => !report.upgrade.some((s) => e.startsWith(s.name + ":")));
