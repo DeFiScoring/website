@@ -1,0 +1,5 @@
+## Unreleased — Request gateway for the planned chain history service (#1881)
+
+- One handler checks the key, its maker, the grant and the data rights before a source is asked, before a cached answer is charged and again before anything is sent. If a permission ends meanwhile, nothing is sent and the charge is given back.
+- Requests, batches, bytes, time and concurrency are limited, and capacity for ratings and alerts is never used.
+- **Nothing is switched on:** no Worker, route, key, limit or migration uses it, and the rights on record refuse every request.
