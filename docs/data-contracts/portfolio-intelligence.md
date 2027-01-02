@@ -14,6 +14,8 @@ Prepared by S15 on 2026-12-15, at main `fddc4699` merged into `claude/eloquent-l
 | #859 | `usage-ledger.js` | `test/usage-ledger.mjs` (45 total with #857/#858) | Journal of hold, usage, capture, release and reversal, each bound to job, payer, book, policy and rate revision; fivefold synthetic tariff: reserve 0.02295, settle 0.0145125, release 0.0084375; missing counters, over the cap, no accepted output or lost permission give no charge and keep the vendor cost; duplicate callback, refund applied once, unknown outcome blocks re-execution, reconciliation difference freezes the scope; rounding at the statement only | Delayed usage, backup restore and a price change mid-run are covered only by the state rules, not by dedicated scenario fixtures (follow-up) |
 | #862 | `agent-plan.js`, `agent-quote.js` | `test/agent-plan.mjs`, `test/integration-pi-s36.mjs` | Three modes over one frozen portfolio, with unavailable evidence omitted from hosted tasks and exact plan and price revisions bound to quote acceptance | [Manifest and synthetic verification](analysis-plan.md) |
 
+The movements that `flow-reconcile.js` reads come from chain records through `flow-movements.js`: [contract](flow-movements.md) (#849).
+
 ## Updates on 2026-12-17 (#849–#855)
 
 - **#849** `flow-reconcile.js`: an incomplete movement record (missing chain, hash, event index, kind, asset, origin or destination, or an amount that is not a decimal string) is quarantined with its reasons by `movementProblems()`. Before this change, two records that both lacked an event index got the same key, so the second was dropped as a duplicate. Book membership is now matched case-insensitively, so a checksummed member address no longer makes an internal transfer look unresolved.

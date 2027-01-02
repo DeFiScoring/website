@@ -53,6 +53,7 @@
   {"path":"worker/lib/economic-admission.js","owner_issue":"unassigned","reason":"Not imported when first listed, 2026-12-26. The first issue its header names is #747."},
   {"path":"worker/lib/evidence-rows.js","owner_issue":506,"reason":"Shared by the stores of #506 and #507, which have no caller yet."},
   {"path":"worker/lib/field-permissions.js","owner_issue":"unassigned","reason":"Not imported when first listed, 2026-12-26. The first issue its header names is #744."},
+  {"path":"worker/lib/flow-movements.js","owner_issue":849,"reason":"Waits for an admitted source of receipts and traces. docs/data-contracts/flow-movements.md says which reads are missing."},
   {"path":"worker/lib/flow-reconcile.js","owner_issue":"unassigned","reason":"Not imported when first listed, 2026-12-26. The first issue its header names is #849."},
   {"path":"worker/lib/flow-trace.js","owner_issue":"unassigned","reason":"Not imported when first listed, 2026-12-26. The first issue its header names is #852."},
   {"path":"worker/lib/gateway-eligibility.js","owner_issue":"unassigned","reason":"Not imported when first listed, 2026-12-26. The first issue its header names is #786."},
