@@ -90,6 +90,14 @@ final, which branch is right or what is missing.
   `source_unavailable`. A fork above the checkpoint does not change the generation, so it costs nothing.
 - **`followHistory`** asks the head of the history, one row, at each request which generation and checkpoint are served. So a freeze takes the
   index back at once, without a run.
+- **`history` is asked for by chain.** Every chain begins with `gen_1`, so a generation does not say whose it is. A manifest
+  of another chain is refused.
+- **An index that began during a freeze** can end below a gap. It goes on at the newest range, and what lies between is
+  filled later like any older range.
+- **Damaged index objects** are errors when they are read. A rebuild writes them again. A manifest of another `schema` is
+  built anew.
+- **Condition:** the ranges of `receipts` stand for all methods, because the store keeps a window only whole. If ranges
+  can differ by method one day (#1874), this has to change first.
 - **One manifest has one writer.** Where it is saved, and how a second writer is refused, is not decided here.
 
 Suite: `test/history-index-feed.mjs`, with the real store on proposed tables and a bucket in memory.

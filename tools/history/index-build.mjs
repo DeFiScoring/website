@@ -216,6 +216,21 @@ export function emptyManifest({ chain, generation, start = 0, anchor = null, ...
     gaps: Object.fromEntries(INDEX_METHODS.map((m) => [m, start ? [[0, start - 1, "not_ingested"]] : []])) };
 }
 
+function addGap(m, k, from, to, reason) {
+  const list = m.gaps[k], last = list.at(-1);
+  if (last && last[1] === from - 1 && last[2] === reason) last[1] = to; else list.push([from, to, reason]);
+  if (list.length > m.options.max_gaps) throw new Error(`history-index: more than ${m.options.max_gaps} gaps for ${k}`);
+}
+
+/** Goes on at a later height. What lies between is a gap that `fillGap` can fill, and its link stays unproven until then. */
+export function skipTo(manifest, height) {
+  const m = structuredClone(manifest);
+  if (!Number.isSafeInteger(height) || height <= m.next) throw new Error("history-index: a skip goes up");
+  for (const k of INDEX_METHODS) addGap(m, k, m.next, height - 1, "not_ingested");
+  m.next = height; m.tip = null;
+  return m;
+}
+
 /**
  * Adds final blocks in order and returns the next manifest. The old one stays valid: nothing
  * it points to is changed. Objects are written first, so a crash leaves at most unused objects.
@@ -242,11 +257,7 @@ export async function appendBlocks({ store, manifest, blocks }) {
       gaps = r.gaps; m.undecoded += r.undecoded; m.tip = x.block.hash;
       m.checkpoint = { number: x.block.number, hash: x.block.hash };
     }
-    for (const [k, reason] of Object.entries(gaps)) {
-      const list = m.gaps[k], last = list.at(-1);
-      if (last && last[1] === n - 1 && last[2] === reason) last[1] = n; else list.push([n, n, reason]);
-      if (list.length > m.options.max_gaps) throw new Error(`history-index: more than ${m.options.max_gaps} gaps for ${k}`);
-    }
+    for (const [k, reason] of Object.entries(gaps)) addGap(m, k, n, n, reason);
     m.next = n + 1;
   }
   // The checkpoint is a block that was read. The last height cannot be unknown.
