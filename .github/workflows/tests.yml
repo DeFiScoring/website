@@ -865,7 +865,7 @@ jobs:
       # These flags stay off in _config.yml (#809).
       - name: Build the Pro shell copy, flags on
         run: |
-          printf 'pro_shell: true\npro_reports: true\nportfolios_page: true\nstress_lab: true\n' > "$RUNNER_TEMP/pro-pages-flags.yml"
+          printf 'pro_shell: true\npro_reports: true\nportfolios_page: true\nstress_lab: true\nanalysis_studio: true\n' > "$RUNNER_TEMP/pro-pages-flags.yml"
           SITE_OUT="$RUNNER_TEMP/site-pro-pages" SITE_CONFIG=_config.yml,"$RUNNER_TEMP/pro-pages-flags.yml" node scripts/build-site.mjs --target worker
 
       - name: "Pro usage page, flag on (browser, #856, #860, #861)"
@@ -876,6 +876,9 @@ jobs:
 
       - name: "Stress lab, flag on (browser, #200)"
         run: SITE_DIR="$RUNNER_TEMP/site-pro-pages" node test/stress-lab-browser.mjs
+
+      - name: "Analysis page, flag on (browser, #865)"
+        run: SITE_DIR="$RUNNER_TEMP/site-pro-pages" node test/analysis-page-browser.mjs
 
       - name: "Member consents, flag on (browser, #816)"
         run: SITE_DIR="$RUNNER_TEMP/site-pro-pages" node test/consent-live-a11y.cjs
