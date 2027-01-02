@@ -30,7 +30,7 @@ function tx(o = {}) {
 const T = (address, from, to, amount) => ({ address, event: "Transfer", from, to, amount });
 const E = (address, topic) => ({ address, topics: [topic], data: "0x" });
 const run = (transactions, more = {}) => movementsFrom({ transactions: [transactions].flat(), members, assets, venues, ...more });
-const book = (r, branch) => reconcile({ members, movements: r.movements, branch });
+const book = (r, branch) => { const { internal: inner, ...rest } = reconcile({ members, movements: r.movements, branch }); return { ...rest, inner }; };
 const of = (r, kind) => r.movements.filter((m) => m.kind === kind);
 const refOf = (t, i) => `${CHAIN}:${t.hash}:${i}`;
 
@@ -43,7 +43,7 @@ console.log("fields");
   check("the fee is its own movement, paid by the sender in the native asset", fee.from === W1 && fee.to === FEE_RECIPIENT && fee.amount === "0.000021" && fee.asset_id === "ast_eth", fee);
   check("a complete record leaves no gap", r.gaps.length === 0, r.gaps);
   const b = book(r);
-  check("between two members it is internal, with the fee as the only cost", b.internal.length === 1 && b.costs.length === 1 && !b.contributions.length && !b.unresolved.length && !b.quarantine.length, b);
+  check("between two members it is internal, with the fee as the only cost", b.inner.length === 1 && b.costs.length === 1 && !b.contributions.length && !b.unresolved.length && !b.quarantine.length, b);
   const out = book(run(tx({ logs: [T(USD, W1, EXT, "5")] })));
   check("to an unknown wallet it stays unresolved", out.unresolved.length === 1 && out.unresolved[0].direction === "out" && !out.withdrawals.length, out);
   check("units become exact decimals", [["0", 6, "0"], ["1", 18, "0.000000000000000001"], ["1500000", 6, "1.5"], ["12", 0, "12"], ["340282366920938463463374607431768211455", 18, "340282366920938463463.374607431768211455"]].every(([u, d, w]) => fromUnits(u, d) === w));
@@ -80,7 +80,7 @@ console.log("trace coverage");
     const t = base(); change(t);
     const r = run(t), b = book(r), others = r.movements.filter((m) => m.kind !== "fee");
     check(`${name}: nothing but the fee is counted, and the reason is kept`, r.gaps.some((g) => g.reason === reason && g.ref === `${CHAIN}:${t.hash}`) && others.every((m) => m.traced === false)
-      && !b.unresolved.length && !b.internal.length && !b.contributions.length && !b.economic.length && b.costs.length === 1 && b.quarantine.length === others.length, { gaps: r.gaps, b });
+      && !b.unresolved.length && !b.inner.length && !b.contributions.length && !b.economic.length && b.costs.length === 1 && b.quarantine.length === others.length, { gaps: r.gaps, b });
   }
   const purposed = base(); purposed.trace = null;
   const ref = refOf(purposed, 7);
@@ -111,7 +111,7 @@ console.log("call tree");
 console.log("missing values are never 0");
 {
   const noFee = run(tx({ fee: null, logs: [T(USD, W1, W2, "1")] })), b = book(noFee);
-  check("an unstated fee is quarantined and listed", of(noFee, "fee")[0].amount === null && noFee.gaps.some((g) => g.reason === "fee not stated") && !b.costs.length && b.quarantine.length === 1 && b.internal.length === 1, { noFee, b });
+  check("an unstated fee is quarantined and listed", of(noFee, "fee")[0].amount === null && noFee.gaps.some((g) => g.reason === "fee not stated") && !b.costs.length && b.quarantine.length === 1 && b.inner.length === 1, { noFee, b });
   const unknown = run(tx({ logs: [T(A(0xbad), EXT, W1, "1000000")] }));
   check("a token that is not verified has no asset and no amount", unknown.gaps.some((g) => g.reason === "asset not verified") && book(unknown).quarantine.length === 1 && !book(unknown).unresolved.length, unknown);
   const twice = run(tx({ logs: [T(USD, W1, W2, "1")] }), { assets: [...assets, { chain: CHAIN, address: USD, asset_id: "ast_other", decimals: 8 }] });
@@ -171,12 +171,12 @@ console.log("purposes and tokens that take a fee");
   check("an arrived amount without its evidence is not used", book(unproven).quarantine.length === 1 && unproven.movements.every((m) => m.received_amount === undefined), unproven);
   for (const takes_fee of [undefined, null, "no"]) {
     const un = run(tx({ logs: [T(USD, W1, W2, "5")] }), { assets: [assets[0], { chain: CHAIN, address: USD, asset_id: "ast_usd", decimals: 6, takes_fee }] });
-    check(`takes_fee ${takes_fee}: not known is not "no fee"`, book(un).quarantine.length === 1 && !book(un).internal.length && un.gaps.some((g) => /not known whether the token takes a fee/.test(g.reason)), un);
+    check(`takes_fee ${takes_fee}: not known is not "no fee"`, book(un).quarantine.length === 1 && !book(un).inner.length && un.gaps.some((g) => /not known whether the token takes a fee/.test(g.reason)), un);
   }
   const known = book(run(f, { arrivals: { [refOf(f, 7)]: { units: "9800", evidence_ref: "ev_3" } } }));
-  check("with proof, 100 sent and 98 arrived is a 2.00 cost", known.internal[0]?.received === "98" && known.costs.some((c) => c.kind === "fee_on_transfer" && c.amount === "2.00"), known);
+  check("with proof, 100 sent and 98 arrived is a 2.00 cost", known.inner[0]?.received === "98" && known.costs.some((c) => c.kind === "fee_on_transfer" && c.amount === "2.00"), known);
   const more = book(run(f, { arrivals: { [refOf(f, 7)]: { units: "10001", evidence_ref: "ev_3" } } }));
-  check("more arrived than was sent: quarantined", !more.internal.length && more.quarantine.length === 1, more);
+  check("more arrived than was sent: quarantined", !more.inner.length && more.quarantine.length === 1, more);
 }
 
 console.log("repeated records and replaced branches");
@@ -185,7 +185,7 @@ console.log("repeated records and replaced branches");
   const again = structuredClone(t); again.logs.reverse(); again.logs.push(structuredClone(again.logs[0]));
   check("the same logs in another order, one of them twice, give the same movements", JSON.stringify(run(again)) === JSON.stringify(run(t)));
   const two = book(run([t, again], { purposes }));
-  check("a record delivered twice counts once", two.duplicates.length === 3 && two.contributions.length === 1 && two.internal.length === 1, two);
+  check("a record delivered twice counts once", two.duplicates.length === 3 && two.contributions.length === 1 && two.inner.length === 1, two);
   const moved = structuredClone(t); moved.block = { number: 101, hash: H(0xb101) }; for (const l of moved.logs) { l.blockNumber = 101; l.blockHash = moved.block.hash; }
   const both = book(run([t, moved], { purposes }));
   check("one transaction in two competing blocks: neither is taken", !both.contributions.length && both.quarantine.every((q) => q.reason === "conflicting receipt content"), both);
@@ -266,12 +266,12 @@ console.log("rows as the RPC adapter returns them, on the simulated chain");
   const own = [{ chain: chain.networkId, native: true, asset_id: "ast_eth", decimals: 18 }, { chain: chain.networkId, address: before.l.address, asset_id: "ast_sim", decimals: 6, takes_fee: false }];
   const go = (t) => book(movementsFrom({ transactions: [t], members, assets: own }));
   const b = go(before.record);
-  check("a transfer read through the adapter becomes one internal movement of 0.25", b.internal.length === 1 && b.internal[0].amount === "0.25" && !b.quarantine.length, b);
+  check("a transfer read through the adapter becomes one internal movement of 0.25", b.inner.length === 1 && b.inner[0].amount === "0.25" && !b.quarantine.length, b);
   chain.reorg(1, [[{ type: "transfer", from: W1, to: W2, amount: 100_000n }]]);
   const after = await read(), c = go(after.record);
-  check("after a reorganization the new record gives 0.1, and its manifest differs", c.internal[0]?.amount === "0.1" && c.manifest_hash !== b.manifest_hash, c);
+  check("after a reorganization the new record gives 0.1, and its manifest differs", c.inner[0]?.amount === "0.1" && c.manifest_hash !== b.manifest_hash, c);
   const stale = go({ ...after.record, logs: before.record.logs });
-  check("logs of the replaced block under the new transaction are not counted", !stale.internal.length, stale);
+  check("logs of the replaced block under the new transaction are not counted", !stale.inner.length, stale);
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);
