@@ -1,0 +1,201 @@
+// #1880: the Chain History index against a full reconstruction of an invented chain.
+import { existsSync } from "node:fs";
+import { keccak_256 } from "@noble/hashes/sha3.js";
+import { appendBlocks, decodeTransfers, emptyManifest, INDEX_METHODS, TOPICS } from "../tools/history/index-build.mjs";
+import { createReader, READ_LIMITS } from "../tools/history/index-read.mjs";
+import * as W from "./fixtures/history-index-world.mjs";
+
+let pass = 0, fail = 0;
+const check = (n, ok, d) => { ok ? pass++ : fail++; console.log(`${ok ? "  ✓" : "  ✗"} ${n}${ok ? "" : "  → " + JSON.stringify(d)?.slice(0, 900)}`); };
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+const T0 = Date.parse("2027-01-02T12:00:00.000Z"), ME = { scope: "scope_a", entitlement: 1 }, KINDS = ["native", "erc20", "erc721", "erc1155"];
+const SMALL = { page_bytes: 1024, fanout: 3 };
+
+async function build(blocks, { store = W.memoryStore(), chain = "1", generation = "gen_1", batch = 20, start = 0, ...o } = {}) {
+  let manifest = emptyManifest({ chain, generation, start, ...SMALL, ...o });
+  for (let i = 0; i < blocks.length; i += batch) manifest = await appendBlocks({ store, manifest, blocks: blocks.slice(i, i + batch) });
+  return { store, manifest };
+}
+function serve({ store, manifest }, limits) {
+  const s = { manifest, now: T0 };
+  s.read = createReader({ store, current: async (c) => (c === s.manifest.chain ? s.manifest : null), secret: "fixture", clock: () => s.now, limits });
+  return s;
+}
+const code = async (p) => { try { await p; return "answered"; } catch (e) { return e.code ?? "crash: " + e.message; } };
+/** Every page of a query, with a stop so that a cursor that never ends fails the test. */
+async function pages(f, q) { const out = []; let cursor; for (let i = 0; i < 20000; i++) { const r = await f({ ...q, cursor }); out.push(r); cursor = r.page.next_cursor ?? undefined; if (!cursor) return out; } throw new Error("no end"); }
+const rowsOf = (ps) => ps.flatMap((p) => p.data);
+
+// What the contract must give for one intended movement.
+const shown = (chain, world, who) => (m) => ({ kind: m.kind, direction: m.from === m.to ? "self" : m.from === who ? "out" : "in", block_number: String(m.block), block_hash: world.bh(m.block), timestamp: String(1_700_000_000 + m.block * 12), transaction_hash: m.hash, transaction_index: String(m.tx),
+  log_index: m.log === null ? null : String(m.log), sub_index: String(m.sub), token: m.token, token_id: m.token_id, from: m.from, to: m.to, amount: m.amount });
+const bare = ({ id, ...r }) => r;
+
+const LAST = 299, world = W.createWorld({ plan: W.mixedPlan(1880) });
+const covering = await build(world.blocks(0, LAST)), pointer = await build(world.blocks(0, LAST), { covering: false, batch: 7 });
+
+console.log("against the full reconstruction");
+for (const [name, built] of [["row under each key", covering], ["row stored once", pointer]]) {
+  const s = serve(built), wrong = [], ids = new Set(); let queries = 0, most = 0;
+  for (const who of [...W.USERS, W.ZERO, W.MADE, W.account(0x77)]) for (const kinds of [KINDS, ["native"], ["erc20"], ["erc721"], ["erc1155"], ["erc1155", "native"]]) for (const [from, to, limit] of [[undefined, undefined, 200], [0, LAST, 7], [57, 141, 1], [120, 120, 3]]) {
+    const ps = await pages((q) => s.read.transfers("1", ME, q), { address: who, kinds, from, to, limit }), got = rowsOf(ps); queries++; most = Math.max(most, ps.length);
+    const want = world.moves(from ?? 0, to ?? LAST).filter((m) => kinds.includes(m.kind) && (m.from === who || m.to === who)).map(shown("1", world, who));
+    if (!same(got.map(bare), want) || new Set(got.map((r) => r.id)).size !== got.length || ps.some((p) => p.data.length > limit)) wrong.push([who, kinds, from, to, limit, got.length, want.length]);
+    if (limit === 200 && kinds === KINDS) got.forEach((r) => ids.add(r.id));
+  }
+  check(`${name}: ${queries} transfer queries give exactly what happened, in order, once each`, !wrong.length && queries === 216 && most > 20, wrong.slice(0, 3));
+  check(`${name}: every movement has an id of its own`, ids.size === world.moves(0, LAST).length, [ids.size, world.moves(0, LAST).length]);
+
+  const bad = []; let n = 0;
+  for (const [addresses, topics] of [[[W.COIN], []], [[W.BUSY], []], [[W.BUSY], [[W.TICK]]], [[W.COIN, W.MULTI, W.BUSY], []], [null, [[TOPICS.transfer]]], [null, [[TOPICS.batch, W.OTHER, W.TICK]]], [[W.COIN], [[W.OTHER], [W.hash("arg", 1)]]], [[W.ART], [null, null, ["0x" + W.USERS[2].slice(2).padStart(64, "0")]]], [[W.account(0x77)], []]]) for (const [from, to, limit] of [[0, LAST, 200], [0, LAST, 7], [99, 101, 1]]) {
+    const got = rowsOf(await pages((q) => s.read.logs("1", ME, q), { addresses, topics, from, to, limit })); n++;
+    const want = world.logs(from, to).filter((l) => (!addresses || addresses.includes(l.address)) && topics.every((t, i) => !t || t.includes(l.topics[i])));
+    if (!same(got, want)) bad.push([addresses, topics, from, to, limit, got.length, want.length]);
+  }
+  check(`${name}: ${n} log queries give exactly the logs that match`, !bad.length && n === 27, bad.slice(0, 3));
+  const lost = [];
+  for (const t of world.txs(0, LAST)) { const r = await s.read.transaction("1", t.hash); if (!same(r.data, { block_number: t.block_number, block_hash: t.block_hash, transaction_index: t.transaction_index }) || r.absence) lost.push(t.hash); }
+  const none = await s.read.transaction("1", W.hash("never sent"));
+  check(`${name}: each transaction is found where it is, and an unknown one is a proven absence`, !lost.length && none.data === null && same(none.absence, { proven: true, searched: { from: "0", to: String(LAST) } }), [lost.length, none]);
+}
+{
+  const all = world.moves(0, LAST), has = (f) => all.some(f);
+  check("the invented chain holds every case: self, mint, burn, zero, above 2^53, batch, creation, failed, empty batch", has((m) => m.from === m.to) && has((m) => m.from === W.ZERO) && has((m) => m.to === W.ZERO) && has((m) => m.amount === "0" && m.kind !== "native") && has((m) => m.amount === "0" && m.kind === "native") && has((m) => m.amount === W.MAX256) && has((m) => m.token_id === W.MAX256) && has((m) => m.sub > 1) && has((m) => m.to === W.MADE)
+    && world.blocks(0, LAST).some((b) => b.receipts.some((r) => r.status === "0")) && world.logs(0, LAST).some((l) => l.topics[0] === TOPICS.batch && l.data.length === 2 + 64 * 4));
+  const again = await build(world.blocks(0, LAST));
+  check("the same blocks give the same index, byte for byte", same(again.manifest, covering.manifest) && covering.manifest.runs.every((r) => again.store.objects.get(r.key).equals(covering.store.objects.get(r.key))));
+  check("runs are merged: 15 batches leave 3 runs, and their ranges join", same(covering.manifest.runs.map((r) => [r.from, r.to, r.level]), [[0, 179, 2], [180, 239, 1], [240, 299, 1]]), covering.manifest.runs.map((r) => [r.from, r.to, r.level]));
+}
+
+console.log("decoding");
+{
+  const name = (t) => "0x" + Buffer.from(keccak_256(new TextEncoder().encode(t))).toString("hex");
+  check("the event names are the hashes of their signatures", TOPICS.transfer === name("Transfer(address,address,uint256)") && TOPICS.single === name("TransferSingle(address,address,address,uint256,uint256)") && TOPICS.batch === name("TransferBatch(address,address,address,uint256[],uint256[])"));
+  const [A, B] = W.USERS, good = W.batch(A, B, [["1", "2"], ["3", "4"]]), w = (v) => BigInt(v).toString(16).padStart(64, "0"), set = (i, v) => ({ ...good, data: good.data.slice(0, 2 + i * 64) + w(v) + good.data.slice(2 + (i + 1) * 64) });
+  const odd = { "offset past the end": set(0, 4096), "offset not on a word": set(0, 65), "huge offset": set(1, 2n ** 255n), "length past the end": set(2, 99), "huge length": set(2, 2n ** 200n), "two lists of unequal length": set(5, 1), "data cut short": { ...good, data: good.data.slice(0, -2) },
+    "an old NFT without indexed fields": { ...W.erc721(W.ART, A, B, "1"), topics: [TOPICS.transfer], data: "0x" + w(A) + w(B) + w(1) }, "bytes above an address": { ...W.erc20(W.COIN, A, B, "1"), topics: [TOPICS.transfer, "0x" + "f".repeat(64), good.topics[3]] }, "an amount of two words": { ...W.erc20(W.COIN, A, B, "1"), data: "0x" + w(1) + w(2) } };
+  check("a transfer event that breaks its standard is not decoded and does not crash", Object.values(odd).every((l) => decodeTransfers(l) === null), Object.entries(odd).filter(([, l]) => decodeTransfers(l) !== null).map(([k]) => k));
+  const s = serve(await build(W.createWorld({ plan: (n) => (n === 1 ? [{ from: A, to: W.ART, input: "0x01", logs: [{ ...odd["an old NFT without indexed fields"], moves: [] }] }] : []) }).blocks(0, 2)));
+  check("it stays readable as a log and is counted in the coverage answer", (await s.read.logs("1", ME, { addresses: [W.ART], from: 0, to: 2 })).data.length === 1 && (await s.read.coverage("1")).undecoded === 1 && (await s.read.transfers("1", ME, { address: A })).data.length === 0);
+}
+
+console.log("what is not known");
+{
+  const all = world.blocks(0, 99), cut = structuredClone(all); cut[40] = { number: 40, missing: "source_pruned" }; cut[41] = { number: 41, missing: "source_pruned" };
+  cut[60].receipts = null; cut[70].transactions = null;
+  const s = serve(await build(cut)), ask = (q) => s.read.transfers("1", ME, { address: W.USERS[0], ...q });
+  check("a range that touches a missing block is refused with the gap", await code(ask({})) === "history_unavailable" && await code(ask({ from: 41, to: 50 })) === "history_unavailable");
+  check("the first and the last height of a gap are part of it", (await Promise.all([[30, 40], [41, 50], [40, 40], [41, 41]].map(([from, to]) => code(ask({ from, to }))))).every((c) => c === "history_unavailable") && (await Promise.all([[30, 39], [42, 50]].map(([from, to]) => code(ask({ from, to }))))).every((c) => c === "answered"));
+  let e; try { await ask({ from: 10, to: 50, kinds: ["erc20"] }); } catch (x) { e = x; }
+  check("the refusal names the kind, the heights and the reason", same(e.missing, [{ method: "transfers.erc20", from: "40", to: "41", reason: "source_pruned" }]), e?.missing);
+  const fine = rowsOf(await pages((q) => ask(q), { from: 42, to: 59, limit: 3 }));
+  check("a range beside the gap is complete", same(fine.map(bare), world.moves(42, 59).filter((m) => [m.from, m.to].includes(W.USERS[0])).map(shown("1", world, W.USERS[0]))), fine.length);
+  check("logs are refused over the same gap", await code(s.read.logs("1", ME, { addresses: [W.COIN], from: 30, to: 45 })) === "history_unavailable");
+  check("an unknown transaction is not a proven absence while blocks are missing; a known one is found", await code(s.read.transaction("1", W.hash("never sent"))) === "history_unavailable" && (await s.read.transaction("1", world.txs(0, 30)[0].hash)).data !== null);
+  const c = await s.read.coverage("1"), m = Object.fromEntries(c.methods.map((x) => [x.method, x]));
+  check("without receipts a block counts for transactions only; without bodies for nothing", same(m.transactions.gaps.map((g) => [g.from, g.to]), [["40", "41"], ["70", "70"]]) && same(m.logs.gaps.map((g) => [g.from, g.to]), [["40", "41"], ["60", "60"], ["70", "70"]]) && same(m["transfers.native"].gaps.length, 3), m);
+  check("ranges and gaps of each view fill 0 to the checkpoint exactly", c.methods.length === INDEX_METHODS.length && c.methods.every((x) => { let at = 0; for (const r of [...x.ranges, ...x.gaps].sort((a, b) => a.from - b.from)) { if (+r.from !== at) return false; at = +r.to + 1; } return at === 100; }));
+
+  const late = serve(await build(world.blocks(50, 99), { start: 50 }));
+  check("an index that starts later says so, and is complete from there", await code(late.read.transfers("1", ME, { address: W.USERS[0] })) === "history_unavailable" && (await late.read.transfers("1", ME, { address: W.USERS[0], from: 50 })).page.searched.from === "50");
+
+  const faults = {
+    "a log hole": [(b) => b.receipts.find((r) => r.logs.length > 1).logs.splice(0, 1), "not_ingested"], "two logs at one index": [(b) => { const l = b.receipts.find((r) => r.logs.length).logs; l.push({ ...l[0], data: "0xff" }); }, "sources_disagree"],
+    "a log of another block": [(b) => { b.receipts.find((r) => r.logs.length).logs[0].block_hash = W.hash("x"); }, "sources_disagree"], "a receipt missing": [(b) => b.receipts.pop(), "sources_disagree"],
+    "receipts in the wrong order": [(b) => b.receipts.reverse(), "sources_disagree"], "a transaction missing": [(b) => b.transactions.pop(), "sources_disagree"],
+  };
+  const at = all.findIndex((b) => b.receipts.length > 1 && b.receipts.some((r) => r.logs.length > 1)), missed = [];
+  for (const [k, [f, reason]] of Object.entries(faults)) { const bs = structuredClone(all.slice(0, at + 2)); f(bs[at]); const g = (await build(bs)).manifest.gaps.logs; if (!same(g, [[at, at, reason]])) missed.push([k, g]); }
+  check("logs or receipts that are cut, mixed or contradictory make a gap, not a shorter list", !missed.length, missed);
+  const twice = structuredClone(all); for (const b of twice) for (const r of b.receipts) r.logs = [...r.logs, ...structuredClone(r.logs)].reverse();
+  check("logs delivered twice and out of order give the same index", same((await build(twice)).manifest, (await build(all)).manifest));
+  const old = serve(await build(W.createWorld({ plan: (n) => (n === 3 ? [{ from: W.USERS[0], to: W.USERS[1], value: "5", old: true }] : []) }).blocks(0, 5)));
+  check("before receipts had a status, a value is not known to have moved: native transfers are a gap there, logs are not", await code(old.read.transfers("1", ME, { address: W.USERS[0], kinds: ["native"] })) === "history_unavailable" && (await old.read.transfers("1", ME, { address: W.USERS[0], kinds: ["erc20"] })).data.length === 0);
+  const broken = structuredClone(all.slice(0, 5)); broken[3].block.parent_hash = W.hash("x");
+  const order = [all[0], all[2]], end = [all[0], { number: 1, missing: "not_ingested" }];
+  check("blocks that do not connect, skip a height or end unknown are refused", (await Promise.all([broken, order, end].map((b) => code(build(b))))).every((x) => x.startsWith("crash: history-index:")));
+}
+
+console.log("cursors");
+{
+  const built = await build(world.blocks(0, 99)), s = serve(built), q = { address: W.USERS[1], limit: 5 }, ask = (o = {}, who = ME, chain = "1") => s.read.transfers(chain, who, { ...q, ...o });
+  const first = await ask(), cursor = first.page.next_cursor;
+  check("a cursor works again and gives the same page", same((await ask({ cursor })).data, (await ask({ cursor })).data) && same((await ask({ cursor, limit: 3 })).data, (await ask({ cursor })).data.slice(0, 3)));
+  const other = { "another address": ask({ cursor, address: W.USERS[2] }), "other kinds": ask({ cursor, kinds: ["erc20"] }), "another range": ask({ cursor, from: 1 }), "another key": ask({ cursor }, { scope: "scope_b", entitlement: 1 }), "changed rights": ask({ cursor }, { scope: "scope_a", entitlement: 2 }),
+    "another list": s.read.logs("1", ME, { addresses: [W.USERS[1]], from: 0, to: 9, cursor }), "a changed letter": ask({ cursor: (cursor[5] === "A" ? "B" : "A") + cursor.slice(1) }), "no signature": ask({ cursor: cursor.split(".")[0] }), "nonsense": ask({ cursor: "x" }), "a number": ask({ cursor: 5 }), "too long": ask({ cursor: "a".repeat(5000) + ".b" }) };
+  const got = Object.fromEntries(await Promise.all(Object.entries(other).map(async ([k, p]) => [k, await code(p)])));
+  check("a cursor of another query, kind, range, key, right or list is refused, and so is a changed one", Object.values(got).every((x) => x === "cursor_invalid"), got);
+  const world2 = W.createWorld({ chain: "10", plan: W.mixedPlan(1880) }), s2 = serve(await build(world2.blocks(0, 99), { chain: "10" }));
+  check("a cursor of another chain is refused, and an unknown chain too", await code(s2.read.transfers("10", ME, { ...q, cursor })) === "cursor_invalid" && await code(ask({}, ME, "5")) === "chain_not_supported");
+  const open = JSON.parse(Buffer.from(cursor.split(".")[0], "base64url")), text = JSON.stringify(open);
+  check("a cursor shows no caller and no address", !text.includes("scope_a") && !text.includes(W.USERS[1].slice(2)), open);
+
+  s.now = T0 + 899_000; const later = await ask({ cursor });
+  check("a later page keeps the end time of the first", later.page.cursor_expires_at === first.page.cursor_expires_at && first.page.cursor_expires_at === new Date(T0 + 900_000).toISOString(), [first.page, later.page]);
+  s.now = T0 + 900_000; check("after 15 minutes it is expired", await code(ask({ cursor: later.page.next_cursor })) === "cursor_expired"); s.now = T0;
+
+  // New blocks become final between two pages.
+  const seen = [first]; let c = cursor, n = 100;
+  while (c) { s.manifest = await appendBlocks({ store: built.store, manifest: s.manifest, blocks: world.blocks(n, n + 1) }); n += 2; const p = await ask({ cursor: c }); seen.push(p); c = p.page.next_cursor; }
+  check("all pages are read at the first checkpoint while the chain grows", n > 110 && seen.every((p) => p.checkpoint.number === "99") && same(rowsOf(seen).map(bare), world.moves(0, 99).filter((m) => [m.from, m.to].includes(W.USERS[1])).map(shown("1", world, W.USERS[1]))) && (await ask()).checkpoint.number === String(n - 1), n);
+  check("a height above the checkpoint is not final, and not empty", await code(ask({ to: 5000 })) === "height_not_final");
+
+  // A reorganization: blocks from 80 are others, in a new generation. From 90 they hold the same movements as before.
+  const forked = W.createWorld({ plan: (b) => W.mixedPlan(b < 80 || b > 89 ? 1880 : 7)(b), branch: (b) => (b < 80 ? "main" : "fork") }), next = await build(forked.blocks(0, 99), { store: built.store, generation: "gen_2" });
+  const before = rowsOf(await pages((x) => serve(built).read.transfers("1", ME, x), { ...q, limit: 200 }));
+  s.manifest = next.manifest;
+  check("after the switch an old cursor is refused and not mixed", await code(ask({ cursor })) === "generation_replaced");
+  const after = rowsOf(await pages((x) => s.read.transfers("1", ME, x), { ...q, limit: 9 }));
+  check("the new generation gives its own history only", same(after.map(bare), forked.moves(0, 99).filter((m) => [m.from, m.to].includes(W.USERS[1])).map(shown("1", forked, W.USERS[1]))));
+  const ids = (rows, f) => rows.filter((r) => f(+r.block_number)).map((r) => r.id);
+  check("ids are equal where the block is the same, and never where it was replaced", same(ids(before, (b) => b < 80), ids(after, (b) => b < 80)) && !ids(before, (b) => b >= 80).some((i) => ids(after, (b) => b >= 80).includes(i)) && ids(before, (b) => b >= 80).length > 0);
+  const objects = new Set(built.store.objects.keys());
+  check("the earlier generation is still whole beside it", built.manifest.runs.every((r) => objects.has(r.key)) && same(rowsOf(await pages((x) => serve(built).read.transfers("1", ME, x), { ...q, limit: 200 })), before));
+}
+
+console.log("damage and limits");
+{
+  const built = await build(world.blocks(0, 99)), s = serve(built), ask = (o) => s.read.transfers("1", ME, { address: W.USERS[0], ...o });
+  const wrong = [];
+  for (const r of built.manifest.runs) for (let i = 0; i < r.bytes; i += 997) {
+    const good = built.store.objects.get(r.key), bad = Buffer.from(good); bad[i] ^= 1; built.store.objects.set(r.key, bad);
+    const got = []; for (const k of W.USERS) got.push(await code(s.read.transfers("1", ME, { address: k, limit: 200 })));
+    built.store.objects.set(r.key, good);
+    if (got.some((g) => !["answered", "inconsistent_source"].includes(g))) wrong.push([i, got]);
+  }
+  const root = built.manifest.runs[0], good = built.store.objects.get(root.key), bad = Buffer.from(good); bad[root.root.offset + 3] ^= 1; built.store.objects.set(root.key, bad);
+  check("one changed byte is either not read or refused, never shown", !wrong.length && await code(ask()) === "inconsistent_source", wrong.slice(0, 2));
+  built.store.objects.delete(root.key); check("a missing object is an outage, not an empty list", await code(ask()) === "source_unavailable"); built.store.objects.set(root.key, good);
+
+  const V = READ_LIMITS, H = W.hash("t");
+  const invalid = [ask({ limit: 0 }), ask({ limit: V.page_max + 1 }), ask({ limit: 1.5 }), ask({ address: "0x1" }), ask({ kinds: [] }), ask({ kinds: ["internal"] }), ask({ from: -1 }), ask({ from: 9, to: 3 }), ask({ from: "1" }),
+    ...[{}, { topics: [null, [H]] }, { addresses: [] }, { addresses: [W.COIN], topics: [[]] }, { addresses: Array.from({ length: 11 }, (_, i) => W.account(i + 20)) }, { topics: [Array.from({ length: 11 }, (_, i) => W.hash(i))] }, { addresses: [W.COIN], topics: [[H], [H], [H], [H], [H]] }, { topics: [["0x1"]] }].map((o) => s.read.logs("1", ME, { from: 0, to: 9, ...o })), s.read.logs("1", ME, { addresses: [W.COIN], to: 9 }), s.read.transaction("1", "0x1")];
+  const codes = await Promise.all(invalid.map(code));
+  check("what the contract does not allow is refused before the store is asked", codes.every((c) => c === "invalid_params"), codes);
+  check("a log range over 2,000 blocks is refused, and so is a caller without a scope", await code(s.read.logs("1", ME, { addresses: [W.COIN], from: 0, to: 2000 })) === "range_too_large" && await code(s.read.transfers("1", {}, { address: W.USERS[0] })) === "access_denied");
+}
+{
+  // One contract with 30,000 events, and one rare event among them.
+  const busy = W.createWorld({ plan: (n) => [{ from: W.USERS[0], to: W.BUSY, input: "0x01", logs: Array.from({ length: 300 }, (_, i) => (n === 77 && i === 150 ? W.event(W.BUSY, [W.TICK, W.hash("rare")]) : W.erc20(W.BUSY, W.USERS[1], W.USERS[2], String(n * 1000 + i)))) }] });
+  const s = serve(await build(busy.blocks(0, 99), { page_bytes: 16384, fanout: 8 })), q = { address: W.USERS[1], limit: 200 };
+  const ps = await pages((x) => s.read.transfers("1", ME, x), q), got = rowsOf(ps), worst = Math.max(...ps.map((p) => p.cost.reads));
+  check("30,000 entries of one address: all pages together are complete, and no page reads more than 20 objects", got.length === 29999 && same(got.map(bare), busy.moves(0, 99).filter((m) => m.kind === "erc20").map(shown("1", busy, W.USERS[1]))) && worst <= 20, [got.length, worst]);
+  const rare = await pages((x) => s.read.logs("1", ME, x), { addresses: [W.BUSY], topics: [null, [W.hash("rare")]], from: 0, to: 99 });
+  check("a filter that matches almost nothing ends each page at its budget, goes on with the cursor and finds it", rowsOf(rare).length === 1 && rare.length >= 15 && rare.every((p) => p.cost.entries <= READ_LIMITS.scan_entries && p.cost.reads <= READ_LIMITS.page_reads), [rare.length, rowsOf(rare).length]);
+  const tight = serve({ store: covering.store, manifest: covering.manifest }, { page_reads: 1, scan_entries: 1 }), slow = rowsOf(await pages((x) => tight.read.transfers("1", ME, x), { address: W.USERS[0], limit: 50 }));
+  check("with the smallest budget every page still goes forward and nothing is lost", same(slow, rowsOf(await pages((x) => serve(covering).read.transfers("1", ME, x), { address: W.USERS[0] }))));
+}
+
+// The contract of #1873 is in a pull request of its own. Its schemas are used as soon as they are there.
+const spec = new URL("../scripts/chain-history-spec.mjs", import.meta.url);
+if (existsSync(spec)) {
+  const { SCHEMAS, LIMITS, ERRORS, TRANSFER_KINDS, COVERAGE_METHODS } = await import(spec), { makeValidator } = await import("./lib/schema-lite.mjs"), v = makeValidator({ $defs: SCHEMAS });
+  const s = serve(covering), t = await s.read.transfers("1", ME, { address: W.USERS[0], limit: 200 }), l = await s.read.logs("1", ME, { addresses: [W.COIN], from: 0, to: 99 });
+  const bad = [...t.data.flatMap((x) => v("Transfer", x)), ...l.data.flatMap((x) => v("Log", x)), ...v("Page", t.page), ...v("Page", l.page), ...v("Checkpoint", t.checkpoint)];
+  check("rows, pages and checkpoints fit the proposed contract", !bad.length, bad.slice(0, 3));
+  check("limits, kinds and methods are those of the contract", ["page_default", "page_max", "cursor_ttl_s", "log_range_blocks", "log_addresses", "topic_alternatives"].every((k) => LIMITS[k] === READ_LIMITS[k]) && same([...TRANSFER_KINDS], KINDS) && INDEX_METHODS.every((m) => COVERAGE_METHODS.includes(m)));
+  check("each refusal has a code in the contract", ["invalid_params", "access_denied", "chain_not_supported", "source_unavailable", "inconsistent_source", "history_unavailable", "height_not_final", "cursor_invalid", "cursor_expired", "generation_replaced", "range_too_large"].every((c) => c in ERRORS));
+} else console.log("  – contract schemas: not applicable yet (#1873 is not merged)");
+
+console.log(`\n${pass} passed, ${fail} failed`);
+process.exit(fail ? 1 : 0);

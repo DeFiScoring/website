@@ -1,0 +1,99 @@
+# Chain History index (#1880)
+
+**Nothing runs this.** It is a builder and a reader for the proposed Chain History API
+([#1871](https://github.com/DeFiScoring/website/issues/1871)), tested on invented blocks. There is no binding, route,
+table or stored data. Code: `tools/history/index-build.mjs`, `tools/history/index-read.mjs`. Suite: `test/history-index.mjs`.
+
+## What is indexed
+
+| View | Key | Row |
+|---|---|---|
+| Transactions | hash | Where it is: block, hash, index |
+| Transfers | address and kind: `native`, `erc20`, `erc721`, `erc1155` | The movement. One ERC-1155 batch gives one row per item |
+| Logs | contract; first topic | The log |
+
+Each view has its own coverage. Internal calls, movements that only a trace shows, bridge matching and prices are not
+indexed. **Transfers are not a full ledger of a wallet.**
+
+Order: block, transaction, log, place in the log. The native transfer of a transaction comes before its logs.
+
+## Runs
+
+- One **run** covers one unbroken block range. It is one object under its own digest and never changes.
+- Inside a run is a search tree of pages of about 16 KB. Each page holds the digests of the pages below it, and the
+  manifest holds the digest of the top. Every page that is read is checked on the way down.
+- When 8 runs have the same level, they become one run of the next level. A lookup therefore opens a few runs, at most
+  7 for each level.
+- The **manifest** is the only part that changes: runs, gaps per view and checkpoint. About 2 KB in the measurement
+  below. Objects are written first, so a crash leaves at most unused objects.
+
+## Rules for entries
+
+| Case | Rule |
+|---|---|
+| Transfer to oneself | One entry, direction `self` |
+| Mint and burn | The zero address is the sender or the receiver |
+| Amount 0 in an event | Kept |
+| Native value 0 | Kept for a plain payment (no input). Left out for a call or a creation, which would otherwise fill every history |
+| Creation with value | The new contract is the receiver |
+| Failed transaction | Moves nothing |
+| Receipt without a status (before the field existed) | Nobody can tell whether the value moved. Native transfers are a gap at that block |
+| A transfer event that breaks its standard, such as an old NFT | Not decoded. It stays in the logs, and `undecoded` counts it |
+| The same log delivered twice | Once. Two different logs at one index are a gap |
+
+**Ids** hold chain, block, the start of the block hash, transaction, log and place. They are equal across pages and
+generations while the block is the same, and differ when a fork replaced it.
+
+## What is not known
+
+A block without bodies, without receipts, with a hole in its logs or with contradictory parts is a gap in the views that
+need it, with a reason of the contract. A query that touches a gap is `history_unavailable`. It is never a shorter list.
+"This transaction does not exist" is said only when every block to the checkpoint is indexed.
+
+Logs that are cut off at the end of a block leave no hole. Only the receipts root proves that they are complete. Whoever
+stores the block has to check it (#1874, #1879).
+
+## Pages and cursors
+
+- All pages are read at the checkpoint of the first, also while new blocks are added.
+- A cursor is signed and bound to query, chain, generation, checkpoint, caller and revision of its rights. It lives
+  15 minutes from the first page. It shows neither the caller nor the address.
+- One request examines at most 2,000 entries and about 200 pages. If that is not enough, the page is short and has a
+  cursor. **A short or empty page is the end only when `next_cursor` is null.**
+
+## What it expects from stored history (#1879)
+
+- Final blocks in order, in the shapes of the contract (#1873), or a height with a reason why it is missing. Blocks that
+  do not connect are refused.
+- A store with `put(key, bytes)` and `getRange(key, offset, length)`.
+- `current(chain)`: the manifest that is served now. Switching it is the switch of the generation.
+- Filling a gap or replacing a block is a new generation with its own manifest. The old one stays whole.
+
+## Measured
+
+`node tools/history/index-bench.mjs`: 2,000 blocks, 20,000 transactions, 1,000 calls each, pages not compressed, no
+page kept between requests ("cold"). Reads and bytes are exact for this data.
+
+| Query | Row under each key: reads, MB | Row stored once: reads, MB |
+|---|---|---|
+| Transfers, ordinary address | 18,222, 204 | 23,328, 351 |
+| Transfers, busy address | 8,069, 115 | 10,291, 156 |
+| Logs of one contract, 100 blocks | 5,213, 70 | 6,929, 101 |
+| Transaction by hash | 14,827, 157 | 10,925, 159 |
+| Index size | 57.0 MB | 36.6 MB |
+
+With all pages kept in memory ("warm") each query needs fewer than 100 reads per 1,000 calls. The times of the script
+are of one computer with a store in memory, so they are not repeated here: **they say nothing about R2**.
+
+**Proposal:** the row under each key. It reads less for lists and costs about 56 % more space on this data.
+
+An ordinary address costs about 18 reads per call, because its few rows can be in any run. If measured latency on R2
+misses the target, the alternatives are: keep the upper pages in a cache, merge more runs at once, or keep a small
+filter per run that says which addresses are not in it. None is built.
+
+## Open
+
+- Latency and cost on R2, on a real chain. Nothing was measured there.
+- Merging holds the merged runs in memory. A real chain needs a merge that streams.
+- Compression.
+- Replaced block hashes (`not_canonical`) are known to the fork rules, not to this index.
