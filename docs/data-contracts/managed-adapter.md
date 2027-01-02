@@ -34,6 +34,7 @@ proves it is needed first (#199); a synthetic one cannot.
   `decimals` come along; `decimals` is `null` when it is not given.
 - Tokens with a balance of zero are left out. Spam is **not** filtered and
   missing decimals are not read: that stays with the caller.
+- A first transaction above that head is refused: it was mined after the head was read.
 - One row that cannot be read, or a token listed twice, fails the whole list.
 - An address without transactions is `{ none: true }`. Any failure is an error.
 
@@ -51,6 +52,11 @@ proves it is needed first (#199); a synthetic one cannot.
 
 The detail is a short code. A provider's own text is never passed on, because it
 can hold a URL or a key.
+
+## Allowance
+
+`fetch` sends every request, so a caller with an allowance counts them. The chain
+reader hands over its own. Without one, the scoring budget counts as before.
 
 ## In the chain reader
 

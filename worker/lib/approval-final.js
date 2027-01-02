@@ -52,22 +52,38 @@ export async function headIsFresh(reader, chainId, now = Date.now()) {
   return b.ok ? (now - b.value.timestamp * 1000 <= HEAD_MAX_AGE_MS ? null : "head_too_old") : b.reason;
 }
 
-/** Is `row` still the block at `base`? { same } or { reason } when that cannot be read. */
+/**
+ * Is `row` still the block at `base`? { same } or { reason } when that cannot be read.
+ * A row has a hash only when its block was final, so another hash there means that the
+ * source is wrong or that the network broke its promise. Neither may be scanned over.
+ */
 export async function sameBlock(reader, chainId, row, base) {
   if (!row || row.block !== base || !row.hash) return { same: false };
   const b = await reader.read(chainId, "getBlock", { block: base });
-  return b.ok ? { same: b.value.hash.toLowerCase() === row.hash } : { reason: b.reason };
+  if (!b.ok) return { reason: b.reason };
+  return b.value.hash.toLowerCase() === row.hash ? { same: true } : { reason: "final_block_replaced" };
 }
 
 /**
- * How far a cursor whose block is not confirmed goes back: to the final block
- * its row names. Without one, by twice as many blocks as are not final now: the
- * cursor was at most the newest block when it was set, and that distance varies.
+ * How far a cursor whose block is not confirmed goes back.
+ *
+ * At least by twice as many blocks as are not final now: the cursor was at most the
+ * newest block when it was set, and that distance varies. Where the row was kept, it
+ * goes further, to the final block the row names, as far as one scan reaches and as
+ * the approvals that were sent are on record. Without that limit a wallet would stay
+ * on the present path for good after a long failure.
+ *
+ * A row behind the cursor was not kept: the switch was off. What was sent since then
+ * is not on record, so that scan does not go back to the row's final block.
  */
 export async function backTo(reader, chainId, row, base, final) {
-  if (row && row.final !== null) return { block: Math.min(base, row.final) };
+  const kept = row && row.final !== null && row.block >= base;
+  const reach = kept ? Math.max(final - MAX_RANGES * (await reader.logRange(chainId) || 0), base - KEEP_BLOCKS) : Infinity;
+  if (kept && row.final >= reach) return { block: Math.min(base, row.final) };
   const h = await reader.read(chainId, "getHead", { tag: "latest" });
-  return h.ok ? { block: Math.max(0, base - 2 * Math.max(0, h.value.number - final)) } : { reason: h.reason };
+  if (!h.ok) return { reason: h.reason };
+  const least = Math.max(0, row?.final ?? 0, base - 2 * Math.max(0, h.value.number - final));
+  return { block: Math.min(base, least, reach) };
 }
 
 /** The approvals in [from, to] from a node, as readApprovalLogs() gives them, or { reason }. */

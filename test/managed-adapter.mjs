@@ -13,8 +13,9 @@ import { chainReader } from "../worker/lib/chain/reader.js";
 import { fingerprint } from "../worker/lib/chain/credentials.js";
 import { apply, approve, propose } from "../worker/lib/chain/routing-policy.js";
 import { loadRegistry } from "../worker/lib/provider-registry.js";
-import { getErc20Balances, getFirstTxTimestamp } from "../worker/lib/providers.js";
-import { withScoringBudget } from "../worker/lib/scoring-fetch.js";
+import { getErc20Balances, getFirstTxTimestamp, getLatestBlockNumber } from "../worker/lib/providers.js";
+import { meteredFetch, withScoringBudget } from "../worker/lib/scoring-fetch.js";
+import { handleGas } from "../worker/handlers/gas.js";
 
 const results = [];
 const check = (name, ok, detail) => { results.push(!!ok); console.log(`${ok ? "PASS" : "FAIL"}  ${name}${ok ? "" : "  →  " + JSON.stringify(detail)?.slice(0, 900)}`); };
@@ -30,9 +31,14 @@ const HOLDINGS = [
 ];
 
 /* ---------- the stand-in ---------- */
+// Every chain answers something else, so an adapter that asks the wrong one gives a wrong value.
+const PER_CHAIN = { 1: { head: 500, first: 321, price: 1_500_000_000, moralis: "eth" }, 8453: { head: 700, first: 42, price: 6_000_000, moralis: "base" }, 137: { head: 900, first: 77, price: 30_000_000_000, moralis: "polygon" } };
+const ofChain = (chainId) => PER_CHAIN[chainId] || PER_CHAIN[1];
+const holdingsFor = (name) => { const i = Object.values(PER_CHAIN).findIndex((c) => c.moralis === name); if (i < 0) throw new Error("unexpected chain " + name); return HOLDINGS.map((t) => (t.balance === "0" ? t : { ...t, balance: String(BigInt(t.balance) * BigInt(i + 1)) })); };
 let sent = [], say = {};
 const J = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { "content-type": "application/json" } });
 globalThis.fetch = async (input, init = {}) => {
+  if (init.method === "POST") return J({ jsonrpc: "2.0", id: 1, result: "0x" + ofChain({ "ethereum-rpc.publicnode.com": 1, "polygon-bor-rpc.publicnode.com": 137 }[new URL(String(input)).hostname]).price.toString(16) });   // /api/gas
   const url = new URL(String(input)), q = Object.fromEntries(url.searchParams);
   const kind = url.hostname === "deep-index.moralis.io" ? "holdings" : q.action === "eth_getBlockByNumber" && q.tag === "0x0" ? "genesis" : q.action;
   sent.push(kind);
@@ -40,35 +46,42 @@ globalThis.fetch = async (input, init = {}) => {
   if (Object.hasOwn(say, kind)) { const a = say[kind]; return typeof a === "function" ? a(q) : J(a); }
   const chainId = Number(q.chainid), rpc = (result) => J({ jsonrpc: "2.0", id: 1, result });
   switch (kind) {
-    case "holdings": return J(HOLDINGS);
-    case "eth_blockNumber": return rpc("0x" + HEAD.toString(16));
+    case "holdings": return J(holdingsFor(q.chain));
+    case "eth_blockNumber": return rpc("0x" + ofChain(chainId).head.toString(16));
     case "genesis": case "eth_getBlockByNumber": {
       const n = Number(q.tag);
-      return rpc(n > HEAD ? null : { number: q.tag, hash: hashOf(chainId, n), parentHash: hashOf(chainId, Math.max(n - 1, 0)), timestamp: "0x" + (1_700_000_000 + n).toString(16) });
+      return rpc(n > ofChain(chainId).head ? null : { number: q.tag, hash: hashOf(chainId, n), parentHash: hashOf(chainId, Math.max(n - 1, 0)), timestamp: "0x" + (1_700_000_000 + n).toString(16) });
     }
-    case "eth_gasPrice": return rpc("0x59682f00");
-    case "txlist": return J({ status: "1", message: "OK", result: [FIRST] });
+    case "eth_gasPrice": return rpc("0x" + ofChain(chainId).price.toString(16));
+    case "txlist": return J({ status: "1", message: "OK", result: [{ ...FIRST, blockNumber: String(ofChain(chainId).first), timeStamp: String(1_600_000_000 + chainId) }] });
     default: throw new Error("unexpected request " + kind);
   }
 };
 const rowOf = (id) => { const c = CHAINS.find((x) => x.id === id); return { id, expected_network_id: "eip155:" + c.chainId, expected_genesis_hash: hashOf(c.chainId, 0) }; };
-const HEAD_OK = (id) => async () => ({ ok: true, value: { number: HEAD, hash: hashOf(CHAINS.find((c) => c.id === id).chainId, HEAD) }, finality: "latest" });
+const HEAD_OK = (id) => async () => { const { chainId } = CHAINS.find((c) => c.id === id), { head } = ofChain(chainId); return { ok: true, value: { number: head, hash: hashOf(chainId, head) }, finality: "latest" }; };
 const make = (provider, id = "ethereum", { env = KEYS, verified = new Map(), ...more } = {}) => createManagedAdapter(env, { provider, chain: rowOf(id), verified, ...(provider === "moralis" ? { head: HEAD_OK(id) } : {}), ...more });
 const world = (answers = {}) => { sent = []; say = answers; };
 const failed = (r, code, detail) => !r.ok && !("value" in r) && r.error.code === code && (detail === undefined || r.error.detail === detail);
 
 /* ---------- the same as today's functions, on three chains ---------- */
+const answers = new Set(), gas = (await handleGas({}, (x) => x)).chains;
 for (const id of ["ethereum", "base", "polygon"]) {
   world();
-  const chain = CHAINS.find((c) => c.id === id), at = { number: HEAD, hash: hashOf(chain.chainId, HEAD) };
+  const chain = CHAINS.find((c) => c.id === id), own = ofChain(chain.chainId), at = { number: own.head, hash: hashOf(chain.chainId, own.head) };
   const first = await make("etherscan", id).indexFirstTransaction({ address: WALLET }), today = await getFirstTxTimestamp(chain, KEYS, WALLET);
   check(`${id}: the first transaction is the one of the present function, at the head read before it`,
-    first.ok && first.value.timestamp * 1000 === today.firstTxAt && first.value.blockNumber === 321 && first.finality === "latest" && JSON.stringify(first.block) === JSON.stringify(at), first);
+    first.ok && first.value.timestamp * 1000 === today.firstTxAt && first.value.blockNumber === own.first && first.finality === "latest" && JSON.stringify(first.block) === JSON.stringify(at), first);
   const held = await make("moralis", id).indexTokenHoldings({ address: WALLET }), present = await getErc20Balances(chain, KEYS, WALLET);
   const amounts = (held.value || []).map((t) => [t.token, t.symbol, t.decimals, Number(t.amount) / 10 ** t.decimals]).sort();
   check(`${id}: the tokens are those of the present function, in base units`, held.ok && held.value.every((t) => /^[0-9]+$/.test(t.amount)) && amounts.length === 2
     && JSON.stringify(amounts) === JSON.stringify(present.map((t) => [t.contract, t.symbol, t.decimals, t.amount]).sort()) && held.finality === "latest" && held.block.hash === at.hash, { held, present });
+  const head = await make("etherscan", id).getHead({ tag: "latest" }), newest = await getLatestBlockNumber(chain, KEYS);
+  check(`${id}: the head is the newest block of the present function`, head.ok && head.value.number === newest && newest === own.head && head.value.hash === at.hash, { head, newest });
+  const price = await make("etherscan", id).getFeeData({}), today2 = gas.find((c) => c.chain === id);
+  check(`${id}: the fee is ${today2 ? "the one /api/gas gives for the same answer of a node" : "the chain's own"}`, price.ok && price.value.gasPrice === String(own.price) && (!today2 || Math.round(Number(price.value.gasPrice) / 1e7) / 100 === today2.gwei), { price, today2 });
+  answers.add(JSON.stringify([first.value, held.value, head.value, price.value]));
 }
+check("the three chains gave three different answers, so each was asked for itself", answers.size === 3);
 
 /* ---------- the conformance kit ---------- */
 world();
@@ -160,7 +173,26 @@ check("without a head read just before, the token list is not asked for", headle
   check("the genesis block is asked for once in ten minutes", once === 1 && sent.filter((k) => k === "genesis").length === 2, sent);
 }
 
+{
+  const verified = new Map();
+  world();
+  await make("etherscan", "ethereum", { verified }).getBlock({ block: 1 });
+  const corrected = createManagedAdapter(KEYS, { provider: "etherscan", chain: { ...rowOf("ethereum"), expected_genesis_hash: hashOf(9, 0) }, verified });
+  check("a check against the old genesis hash does not count after the registry's hash was corrected", failed(await corrected.getBlock({ block: 1 }), "wrong_network", "wrong_genesis"));
+  world({ txlist: { status: "1", message: "OK", result: [{ ...FIRST, blockNumber: String(HEAD + 1) }] } });
+  check("a first transaction above the head that the answer would name is no answer", failed(await make("etherscan").indexFirstTransaction({ address: WALLET }), "unavailable", "beyond_head"));
+  world();
+  const loud = await make("moralis", "ethereum", { head: () => { throw new Error("https://node.example.com/?key=" + KEYS.MORALIS_KEY); } }).indexTokenHoldings({ address: WALLET });
+  check("a head that fails with a text passes no text on", failed(loud, "unavailable", "no_head") && !JSON.stringify(loud).includes("example.com"), loud);
+}
+
 /* ---------- budget and secrets ---------- */
+world();
+{
+  const own = [], mine = (...a) => { own.push(new URL(String(a[0])).hostname); return globalThis.fetch(...a); };
+  const two = [await make("etherscan", "ethereum", { fetch: mine }).indexFirstTransaction({ address: WALLET }), await make("moralis", "ethereum", { fetch: mine }).indexTokenHoldings({ address: WALLET })];
+  check("every request goes through the fetch of the caller", two.every((r) => r.ok) && own.length === sent.length && own.length === 5, { own, sent });
+}
 world();
 const budget = { used: 0, limit: 2, exhausted: false };
 const stopped = await withScoringBudget(budget, () => make("etherscan").indexFirstTransaction({ address: WALLET }));
@@ -213,6 +245,13 @@ check("no error holds a key, a URL or a provider's text", !Object.values(KEYS).s
   await enrol("etherscan", "ETHERSCAN_API_KEY", KEYS.ETHERSCAN_API_KEY); await enrol("moralis", "MORALIS_KEY", KEYS.MORALIS_KEY);
   const after = await both(await reader());
   check("reader: with it, both index reads are served and name their endpoint and one block", after.every((r) => r.ok && r.block.number === HEAD && r.finality === "latest") && after.map((r) => r.endpointId).join() === "etherscan:ethereum,moralis:ethereum", after);
+  world();
+  let left = 100;
+  const counted = await both(await reader({}, { fetch: meteredFetch(() => { left -= 1; }) })), used = sent.length;
+  check("reader: requests to a managed provider come out of the caller's allowance", counted.every((r) => r.ok) && used > 3 && 100 - left === used, { left, used });
+  world(); left = 1;
+  const empty = await both(await reader({}, { fetch: meteredFetch(() => { if (left < 1) throw new Error("live_budget"); left -= 1; }) }));
+  check("reader: with the allowance spent, no more is asked and the read fails", empty.every((r) => !r.ok) && sent.length <= 1, { empty, sent });
   world();
   const published = await both(await reader({}, { readClass: "published" }));
   check("reader: a published read never reaches a managed provider", published.every((r) => !r.ok) && sent.length === 0, { published, sent });

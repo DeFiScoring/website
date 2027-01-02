@@ -103,10 +103,17 @@ async function nodeRpc(chain, env, method, params) {
 // Exported so protocol readers can amortise per-item reads (e.g. one
 // eth_call per Uniswap V3 position) into a single HTTP subrequest.
 // With a `reader`, a batch of eth_calls may be answered by it (see ethCall).
-export async function nodeRpcBatch(chain, env, calls, { reader } = {}) {
+// `oneByOne` is for a caller that reads call by call when no node is set up
+// here: then that is the fallback of the reader too.
+export async function nodeRpcBatch(chain, env, calls, { reader, oneByOne = false } = {}) {
   if (!calls.length) return [];
   if (reader && calls.every((c) => c.method === 'eth_call')) {
     return reader.callMany(chain.id, calls.map((c) => c.params[0]), async (served) => {
+      if (oneByOne && !hasNode(chain, env)) {
+        const out = [];
+        for (const { params: [{ to, data }] } of calls) out.push(await ethCall(chain, env, to, data, { served }));
+        return out;
+      }
       const out = await nodeRpcBatch(chain, env, calls);
       served('legacy_public');
       return out;
@@ -147,9 +154,9 @@ async function nodeBatch(chain, env, calls) {
 
 // ----- Moralis ---------------------------------------------------------------
 
-async function moralisGet(chain, env, path) {
+async function moralisGet(chain, env, path, fetchImpl = scoringFetch) {
   if (!chain.moralis || !env.MORALIS_KEY) throw new Error('moralis unavailable');
-  const r = await scoringFetch(moralisUrl(chain, path), { headers: { 'X-API-Key': env.MORALIS_KEY, accept: 'application/json' } });
+  const r = await fetchImpl(moralisUrl(chain, path), { headers: { 'X-API-Key': env.MORALIS_KEY, accept: 'application/json' } });
   if (!r.ok) throw new Error(`moralis http ${r.status}`);
   return r.json();
 }
@@ -157,8 +164,9 @@ async function moralisGet(chain, env, path) {
 // The tokens of an address as Moralis lists them. Exported for the typed adapter
 // (lib/chain/adapters/managed.js). The list is an array; anything else (Moralis's
 // {message} error body on a 200) is a failed read, not "holds no tokens" (#119).
-export async function moralisTokens(chain, env, address) {
-  const j = await moralisGet(chain, env, `/${address}/erc20`);
+// `fetchImpl` is the fetch of a caller that counts its requests, here and in etherscanCall.
+export async function moralisTokens(chain, env, address, fetchImpl) {
+  const j = await moralisGet(chain, env, `/${address}/erc20`, fetchImpl);
   if (!Array.isArray(j)) {
     throw new Error('moralis: token list missing from response' + (j && j.message ? ` (${j.message})` : ''));
   }
@@ -170,9 +178,9 @@ export async function moralisTokens(chain, env, address) {
 // Exported for the alerts cron: getLogs (approval scanning) and proxy calls
 // need the raw multichain client, and wrapping each variant separately would
 // just re-implement this function's error handling.
-export async function etherscanCall(chain, env, params, signal) {
+export async function etherscanCall(chain, env, params, signal, fetchImpl = scoringFetch) {
   if (!env.ETHERSCAN_API_KEY) throw new Error('ETHERSCAN_API_KEY not configured');
-  const res = await scoringFetch(explorerUrl(chain, env.ETHERSCAN_API_KEY, params), { signal });
+  const res = await fetchImpl(explorerUrl(chain, env.ETHERSCAN_API_KEY, params), { signal });
   if (!res.ok) throw new Error(`etherscan http ${res.status}`);
   const data = await res.json();
   // The `proxy` module speaks raw JSON-RPC ({jsonrpc, id, result|error}).
