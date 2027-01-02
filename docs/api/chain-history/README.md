@@ -57,6 +57,10 @@ range are included. Ranges and gaps together fill 0 to the checkpoint.
   receipts.
 - A range needs every block checked against an independent source. One probe or
   a sample is not enough. Nothing measured means `none`.
+- **Stored but not checked is a gap too,** with the reason `not_checked`. Such a
+  block is not served, and nothing in it is called absent. This is the strict
+  default. Whether unchecked history may be served with a mark is open for the
+  owner.
 - Not covered at all: internal calls, movements that only a trace shows, bridge
   matching and prices.
 
